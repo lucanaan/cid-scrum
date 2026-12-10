@@ -1,0 +1,38 @@
+[
+  {
+    "id": "JawTgsu8PO_799nKSNrh9UCauSDm",
+    "description": "[pts:5] [sprint:3]\n**Descrição:** demanda de exemplo para testar o Power BI."
+  },
+  {
+    "id": "LhuVtcqcYezdZ-tDDj8hYs5suKcN",
+    "description": "[pts:3] [sprint:3]\n**Descrição:** demanda de exemplo para testar o Power BI."
+  },
+  {
+    "id": "d8Zra9A9sKPxZ9W3qLy7zKUVQDT7",
+    "description": "[pts:8] [sprint:3]\n**Descrição:** demanda de exemplo para testar o Power BI."
+  },
+  {
+    "id": "S8sTQCBNR3YbDgbleph1QHt61QTC",
+    "description": "[pts:2] [sprint:3]\n**Descrição:** demanda de exemplo para testar o Power BI."
+  },
+  {
+    "id": "4XATWS8PHp9NHfYjFM5DI4pZj59f",
+    "description": "[pts:5] [sprint:3]\n**Descrição:** demanda de exemplo para testar o Power BI."
+  },
+  {
+    "id": "hZ5R1Py4oJe2JbmPTuSgR7cMy_Uc",
+    "description": "[pts:3] [sprint:4]\n**Descrição:** demanda de exemplo para testar o Power BI."
+  },
+  {
+    "id": "U3zr1ZtoLuCr64CxqlIOdNKhiFXi",
+    "description": "[pts:13]\n**Descrição:** demanda de exemplo para testar o Power BI."
+  },
+  {
+    "id": "Q2hzT-pLjHX2JiCLhKcIhP6Br1iQ",
+    "description": "**Descrição:** demanda de exemplo para testar o Power BI."
+  },
+  {
+    "id": "ynbdrZRzsGQBJg3UHKwkflF6XUi5",
+    "description": "Configuração usada pelo app de sprints. Não edite à mão.\n{\"version\":1,\"sprints\":[{\"id\":1,\"name\":\"Sprint 1\",\"start\":\"2026-11-02\",\"end\":\"2026-11-13\",\"goal\":\"Filtros e relatórios\",\"status\":\"closed\",\"absences\":{},\"committed\":21,\"result\":{\"committed\":21,\"delivered\":16,\"perPerson\":{\"92276658-1e27-a1c0-8a6a-63ec24ede6a4\":8,\"ae97ba94-d0ed-a82f-8f6d-05584ef8aa38\":5,\"923a7369-94e3-bf91-1a61-dbe22e44158b\":3},\"completedTasks\":4,\"totalTasks\":6}},{\"id\":2,\"name\":\"Sprint 2\",\"start\":\"2026-11-16\",\"end\":\"2026-11-27\",\"goal\":\"Integração\",\"status\":\"closed\",\"absences\":{},\"committed\":18,\"result\":{\"committed\":18,\"delivered\":18,\"perPerson\":{\"92276658-1e27-a1c0-8a6a-63ec24ede6a4\":5,\"ae97ba94-d0ed-a82f-8f6d-05584ef8aa38\":8,\"18f135d2-5f55-7203-3018-50c5a38fd547\":5},\"completedTasks\":5,\"totalTasks\":5}},{\"id\":3,\"name\":\"Sprint 3\",\"start\":\"2026-11-30\",\"end\":\"2026-12-11\",\"goal\":\"Situação do oficiamento\",\"status\":\"active\",\"absences\":{\"923a7369-94e3-bf91-1a61-dbe22e44158b\":2},\"committed\":23},{\"id\":4,\"name\":\"Sprint 4\",\"start\":\"2026-12-14\",\"end\":\"2026-12-25\",\"goal\":\"\",\"status\":\"planned\",\"absences\":{}}],\"members\":{\"92276658-1e27-a1c0-8a6a-63ec24ede6a4\":{\"capacity\":10,\"active\":true},\"ae97ba94-d0ed-a82f-8f6d-05584ef8aa38\":{\"capacity\":10,\"active\":true},\"923a7369-94e3-bf91-1a61-dbe22e44158b\":{\"capacity\":8,\"active\":true},\"18f135d2-5f55-7203-3018-50c5a38fd547\":{\"capacity\":8,\"active\":true}},\"defaultCapacity\":8}"
+  }
+]

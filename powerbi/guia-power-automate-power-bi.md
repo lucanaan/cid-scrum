@@ -1,14 +1,19 @@
 # CID Scrum no Power BI (via Power Automate)
 
 ```
-Planner ──(fluxo agendado, 3x por dia)──▶ tarefas.json no SharePoint ──(atualização agendada)──▶ Power BI
+                ┌─ fluxo "Situação" (a cada 30 min) ─▶ situacao.json   ─┐
+Planner ────────┤                                                       ├─▶ SharePoint ─▶ Power BI
+                └─ fluxo "Pontos" (de hora em hora) ─▶ descricoes.json ─┘
 ```
 
 - O **Power Automate** usa o conector do Planner com a sua conta. Não precisa de nenhuma permissão nova da DTI.
-- O fluxo salva um arquivo `tarefas.json` numa pasta do SharePoint da equipe. O arquivo tem as tarefas com a descrição (onde ficam `[pts:N]` e `[sprint:N]`), os buckets, os membros do grupo e a configuração das sprints do CID Scrum.
-- O **Power BI** lê esse arquivo e monta as tabelas: tarefas, pessoas, sprints e rótulos.
+- **Dois fluxos**, para atualizar com frequência gastando pouco:
+  - **Situação** (a cada 30 min): status, bucket, responsáveis, datas, rótulos e prioridade de todas as tarefas abertas e das concluídas nos últimos 180 dias. Lista tudo de uma vez, sem buscar tarefa por tarefa: ~7 ações por execução.
+  - **Pontos** (de hora em hora): a descrição (onde ficam `[pts:N]` e `[sprint:N]`) só das tarefas **abertas** e das **concluídas nos últimos 14 dias**, mais a configuração do CID Scrum. Como as tarefas ficam em média 10 dias na fila, isso é bem menos que o plano inteiro.
+- O histórico das sprints encerradas (comprometido, entregue, pontos por pessoa) já fica gravado na configuração do CID Scrum. Por isso os pontos das tarefas antigas não precisam ser lidos de novo.
+- O **Power BI** lê os dois arquivos e monta as tabelas: tarefas, pessoas, sprints e rótulos.
 
-Tempo estimado: 40–60 minutos na primeira vez.
+Tempo estimado: 1 hora na primeira vez.
 
 ---
 
@@ -19,18 +24,9 @@ Tempo estimado: 40–60 minutos na primeira vez.
 
 ---
 
-## Parte B — Criar o fluxo
+## Parte B — Criar os fluxos
 
 > **Power Automate em inglês?** Os nomes em inglês estão *em itálico, entre parênteses*. Os nomes que **você digita** para as etapas (`Tarefas`, `Relevantes`, `ParaCadaTarefa`…) e as expressões são os mesmos em qualquer idioma: renomear etapas funciona igual no inglês. Os conectores (Planner, SharePoint…) não se renomeiam, e nem precisa.
-
-Em **make.powerautomate.com**: **+ Criar → Fluxo da nuvem agendado** (*+ Create → Scheduled cloud flow*).
-- Nome (*Flow name*): `CID Scrum - exportar tarefas`
-- Repetir a cada (*Repeat every*): **1 Dia** (*Day*). Clique em **Criar** (*Create*).
-
-Na etapa **Recorrência** (*Recurrence*), abra as opções avançadas (*Show advanced options*):
-- **Fuso horário** (*Time zone*): `(UTC-03:00) Brasília`
-- **Nestas horas** (*At these hours*): `7`, `12`, `17`
-- **Nestes minutos** (*At these minutes*): `0`
 
 ### Como colar as expressões
 Várias etapas usam **expressões**. Clique no campo, depois no ícone **fx** (ou na aba **Expressão** / *Expression*, no designer antigo), cole o texto e clique em **Adicionar** (*Add*) / **OK**.
@@ -39,55 +35,102 @@ Várias etapas usam **expressões**. Clique no campo, depois no ícone **fx** (o
 - **Designer novo:** clique na etapa; no painel lateral, clique no título dela e digite o novo nome.
 - **Designer antigo:** "…" no canto da etapa → **Renomear** (*Rename*).
 
-### As etapas
+### B1. Fluxo "Situação" (a cada 30 minutos)
+
+Em **make.powerautomate.com**: **+ Criar → Fluxo da nuvem agendado** (*+ Create → Scheduled cloud flow*).
+- Nome (*Flow name*): `CID Scrum - situação`
+- Repetir a cada (*Repeat every*): **1 Dia** (*Day*). Clique em **Criar** (*Create*).
+
+Na etapa **Recorrência** (*Recurrence*), abra as opções avançadas (*Show advanced options*):
+- **Fuso horário** (*Time zone*): `(UTC-03:00) Brasília`
+- **Nestas horas** (*At these hours*): `7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19`
+- **Nestes minutos** (*At these minutes*): `0, 30`
 
 | # | Etapa (conector → ação) | Renomear para | O que preencher |
 |---|---|---|---|
 | 1 | **Planner → Listar tarefas** (*List tasks*) | `Tarefas` | **ID do grupo** (*Group Id*): o grupo do plano. **ID do plano** (*Plan Id*): o plano da equipe (ex.: CID). |
 | 2 | **Planner → Listar buckets** (*List buckets*) | `Buckets` | O mesmo grupo e o mesmo plano. |
 | 3 | **Grupos do Office 365 → Listar membros do grupo** (*Office 365 Groups → List group members*) | `Membros` | O mesmo grupo (*Group Id*). |
-| 4 | **Operação de Dados → Filtrar matriz** (*Data Operation → Filter array*) | `Relevantes` | **De** (*From*): expressão `body('Tarefas')?['value']`. Na condição: lado esquerdo é a expressão do quadro abaixo; operador **é igual a** (*is equal to*); lado direito é a expressão `true`. |
-| 5 | **Variáveis → Inicializar variável** (*Variables → Initialize variable*) | (pode manter) | **Nome** (*Name*): `tarefas`. **Tipo** (*Type*): Matriz (*Array*). **Valor** (*Value*): `[]` |
-| 6 | **Controle → Aplicar a cada** (*Control → Apply to each*; no designer novo: **Para cada** / *For each*) | `ParaCadaTarefa` | **Selecionar uma saída das etapas anteriores** (*Select an output from previous steps*): expressão `body('Relevantes')` |
-| 6a | *(dentro do 6)* **Planner → Obter detalhes da tarefa** (*Get task details*) | `Detalhes` | **ID da tarefa** (*Task Id*): expressão `items('ParaCadaTarefa')?['id']` |
-| 6b | *(dentro do 6)* **Variáveis → Acrescentar à variável de matriz** (*Append to array variable*) | (pode manter) | **Nome** (*Name*): `tarefas`. **Valor** (*Value*): expressão `addProperty(items('ParaCadaTarefa'), 'description', body('Detalhes')?['description'])` |
-| 7 | **Operação de Dados → Compor** (*Data Operation → Compose*), fora do "Aplicar a cada" | `Montar` | **Entradas** (*Inputs*): expressão do quadro abaixo |
-| 8 | **SharePoint → Criar arquivo** (*Create file*) | `Salvar` | **Endereço do site** (*Site Address*): o site da equipe. **Caminho da pasta** (*Folder Path*): `CID Scrum` (escolha pelo ícone de pasta). **Nome do arquivo** (*File Name*): `tarefas.json`. **Conteúdo do arquivo** (*File Content*): expressão `string(outputs('Montar'))` |
+| 4 | **Operação de Dados → Filtrar matriz** (*Data Operation → Filter array*) | `Relevantes` | **De** (*From*): expressão `body('Tarefas')?['value']`. Na condição: lado esquerdo é a **expressão "Relevantes"** abaixo; operador **é igual a** (*is equal to*); lado direito é a expressão `true`. |
+| 5 | **Operação de Dados → Compor** (*Data Operation → Compose*) | `Montar` | **Entradas** (*Inputs*): **expressão "Montar"** abaixo |
+| 6 | **SharePoint → Criar arquivo** (*Create file*) | `Salvar` | **Endereço do site** (*Site Address*): o site da equipe. **Caminho da pasta** (*Folder Path*): `CID Scrum` (escolha pelo ícone de pasta). **Nome do arquivo** (*File Name*): `situacao.json`. **Conteúdo do arquivo** (*File Content*): expressão `string(outputs('Montar'))` |
 
-**Expressão da condição da etapa 4 (Relevantes).** Mantém as tarefas abertas, as concluídas nos últimos 180 dias e a tarefa de configuração do CID Scrum:
-
+**Expressão "Relevantes"** (tarefas abertas, concluídas nos últimos 180 dias e a configuração do CID Scrum):
 ```
 or(less(item()?['percentComplete'], 100), greaterOrEquals(coalesce(item()?['completedDateTime'], ''), addDays(utcNow(), -180)), startsWith(item()?['title'], '⚙ Config Sprints'))
 ```
 
-**Expressão da etapa 7 (Montar):**
-
+**Expressão "Montar":**
 ```
-addProperty(addProperty(addProperty(addProperty(json('{}'), 'geradoEm', utcNow()), 'buckets', body('Buckets')?['value']), 'membros', body('Membros')?['value']), 'tarefas', variables('tarefas'))
+addProperty(addProperty(addProperty(addProperty(json('{}'), 'geradoEm', utcNow()), 'buckets', body('Buckets')?['value']), 'membros', body('Membros')?['value']), 'tarefas', body('Relevantes'))
 ```
 
-Salve o fluxo (**Salvar** / *Save*).
+Salve (**Salvar** / *Save*).
 
-> **Por que 180 dias?** Cada tarefa custa duas ações no fluxo, e o seu plano do Microsoft 365 tem um limite diário de ações (na casa de alguns milhares). O histórico das sprints encerradas já está gravado na configuração do CID Scrum, que sempre vai no arquivo. Com plano muito grande, diminua `-180` (por exemplo `-90`) ou rode o fluxo menos vezes.
+### B2. Fluxo "Pontos" (de hora em hora)
+
+Crie outro **Fluxo da nuvem agendado** (*Scheduled cloud flow*):
+- Nome (*Flow name*): `CID Scrum - pontos`
+- Repetir a cada (*Repeat every*): **1 Dia** (*Day*).
+
+Na **Recorrência** (*Recurrence*), opções avançadas (*Show advanced options*):
+- **Fuso horário** (*Time zone*): `(UTC-03:00) Brasília`
+- **Nestas horas** (*At these hours*): `7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19`
+- **Nestes minutos** (*At these minutes*): `15`. Fica defasado do fluxo "Situação", para os dois não rodarem juntos.
+
+| # | Etapa (conector → ação) | Renomear para | O que preencher |
+|---|---|---|---|
+| 1 | **Planner → Listar tarefas** (*List tasks*) | `Tarefas` | O mesmo grupo e o mesmo plano do fluxo B1. |
+| 2 | **Operação de Dados → Filtrar matriz** (*Data Operation → Filter array*) | `Ativas` | **De** (*From*): expressão `body('Tarefas')?['value']`. Na condição: lado esquerdo é a **expressão "Ativas"** abaixo; operador **é igual a** (*is equal to*); lado direito é a expressão `true`. |
+| 3 | **Variáveis → Inicializar variável** (*Variables → Initialize variable*) | (pode manter) | **Nome** (*Name*): `descricoes`. **Tipo** (*Type*): Matriz (*Array*). **Valor** (*Value*): `[]` |
+| 4 | **Controle → Aplicar a cada** (*Control → Apply to each*; no designer novo: **Para cada** / *For each*) | `ParaCadaTarefa` | **Selecionar uma saída das etapas anteriores** (*Select an output from previous steps*): expressão `body('Ativas')` |
+| 4a | *(dentro do 4)* **Planner → Obter detalhes da tarefa** (*Get task details*) | `Detalhes` | **ID da tarefa** (*Task Id*): expressão `items('ParaCadaTarefa')?['id']` |
+| 4b | *(dentro do 4)* **Variáveis → Acrescentar à variável de matriz** (*Append to array variable*) | (pode manter) | **Nome** (*Name*): `descricoes`. **Valor** (*Value*): **expressão "Item"** abaixo |
+| 5 | **SharePoint → Criar arquivo** (*Create file*), fora do "Aplicar a cada" | `Salvar` | Mesmo site e pasta do B1. **Nome do arquivo** (*File Name*): `descricoes.json`. **Conteúdo do arquivo** (*File Content*): expressão `string(variables('descricoes'))` |
+
+**Expressão "Ativas"** (abertas, concluídas nos últimos 14 dias e a configuração do CID Scrum):
+```
+or(less(item()?['percentComplete'], 100), greaterOrEquals(coalesce(item()?['completedDateTime'], ''), addDays(utcNow(), -14)), startsWith(item()?['title'], '⚙ Config Sprints'))
+```
+
+**Expressão "Item":**
+```
+addProperty(addProperty(json('{}'), 'id', items('ParaCadaTarefa')?['id']), 'description', body('Detalhes')?['description'])
+```
+
+Salve (**Salvar** / *Save*).
+
+> **Por que 14 dias?** A sprint dura 2 semanas. As concluídas na sprint atual precisam dos pontos para o "entregue" e o burndown; as de sprints encerradas já estão resumidas na configuração do CID Scrum.
+
+### Quantas ações isso gasta
+O plano do Microsoft 365 tem um limite de ações do Power Automate por dia, por pessoa: algo em torno de **6.000**. O fluxo "Situação" gasta ~7 ações por execução, ~180 por dia. O fluxo "Pontos" gasta **2 ações por tarefa** (N = abertas + concluídas nos últimos 14 dias):
+
+| N | Ações por dia (os dois fluxos) | Frequência do "Pontos" |
+|---|---|---|
+| até ~60 | até ~1.800 | de hora em hora (como acima) |
+| ~150 | ~4.100 | de hora em hora |
+| acima de ~200 | passaria do limite | a cada 2 horas: **Nestas horas** `7, 9, 11, 13, 15, 17, 19` |
+
+**Para saber o seu N:** depois de um teste, abra a execução do fluxo "Pontos" e veja quantas repetições o "Aplicar a cada" (*Apply to each*) fez.
 
 ---
 
-## Parte C — Testar o fluxo
+## Parte C — Testar os fluxos
 
-1. **Testar → Manualmente → Testar → Executar fluxo** (*Test → Manually → Test → Run flow*). O "Aplicar a cada" pode levar alguns minutos com muitas tarefas.
+1. Em cada fluxo: **Testar → Manualmente → Testar → Executar fluxo** (*Test → Manually → Test → Run flow*). O "Pontos" pode levar alguns minutos.
 2. Todas as etapas devem ficar com ✓ verde.
-3. Na pasta `CID Scrum` do SharePoint deve aparecer o `tarefas.json`.
+3. Na pasta `CID Scrum` do SharePoint devem aparecer `situacao.json` e `descricoes.json`.
 
-Para testar o Power BI antes de o fluxo estar pronto, envie para essa pasta o arquivo [`exemplo-tarefas.json`](exemplo-tarefas.json) com o nome `tarefas.json`.
+Para testar o Power BI antes dos fluxos estarem prontos, envie para essa pasta os arquivos [`exemplo-situacao.json`](exemplo-situacao.json) e [`exemplo-descricoes.json`](exemplo-descricoes.json), renomeados para `situacao.json` e `descricoes.json`.
 
 ---
 
 ## Parte D — Power BI: consultas
 
-### D1. Endereço do arquivo
-No SharePoint, selecione o `tarefas.json` → **ⓘ Detalhes** (*Details*) → em **Caminho** (*Path*), clique em copiar. Se o endereço tiver espaços, troque cada espaço por `%20`.
+### D1. Endereço da pasta
+No SharePoint, selecione o `situacao.json` → **ⓘ Detalhes** (*Details*) → em **Caminho** (*Path*), clique em copiar. **Apague o nome do arquivo do final, mantendo a última barra `/`.** Se o endereço tiver espaços, troque cada espaço por `%20`.
 
-Exemplo: `https://tenant.sharepoint.com/sites/CID/Shared%20Documents/CID%20Scrum/tarefas.json`
+Exemplo: `https://tenant.sharepoint.com/sites/CID/Shared%20Documents/CID%20Scrum/`
 
 ### D2. Criar as consultas
 No **Power BI Desktop**: **Página Inicial → Obter dados → Consulta nula** (*Home → Get data → Blank query*). Na consulta nova, **Editor Avançado** (*Advanced Editor*) → apague tudo → cole o código → **Concluído** (*Done*) → renomeie a consulta (painel da direita, **Nome** / *Name*) **exatamente** como no título.
@@ -97,9 +140,13 @@ Repita para cada consulta abaixo, **na ordem**. Na primeira, o Power BI pede cre
 #### `Fonte`
 ```powerquery
 let
-    // Troque pelo endereço copiado no passo D1
-    Url = "https://SEU-TENANT.sharepoint.com/sites/SEU-SITE/Shared%20Documents/CID%20Scrum/tarefas.json",
-    Fonte = Json.Document(Web.Contents(Url), 65001)
+    // Troque pelo endereço da pasta copiado no passo D1 (com a barra no final)
+    Pasta = "https://SEU-TENANT.sharepoint.com/sites/SEU-SITE/Shared%20Documents/CID%20Scrum/",
+    Situacao = Json.Document(Web.Contents(Pasta, [RelativePath = "situacao.json"]), 65001),
+    Lista = Json.Document(Web.Contents(Pasta, [RelativePath = "descricoes.json"]), 65001),
+    // Registro id da tarefa -> descrição, para achar os pontos e a sprint de cada tarefa
+    Descricoes = Record.FromList(List.Transform(Lista, each Record.FieldOrDefault(_, "description", null)), List.Transform(Lista, each _[id])),
+    Fonte = Situacao & [descricoes = Descricoes]
 in
     Fonte
 ```
@@ -130,7 +177,7 @@ in
 // Configuração do CID Scrum (sprints, capacidade), guardada na tarefa "⚙ Config Sprints"
 let
     Tarefa = List.First(List.Select(Fonte[tarefas], each Text.StartsWith(Record.FieldOrDefault(_, "title", "") ?? "", "⚙ Config Sprints")), null),
-    Texto = if Tarefa = null then null else Record.FieldOrDefault(Tarefa, "description", null),
+    Texto = if Tarefa = null then null else Record.FieldOrDefault(Fonte[descricoes], Tarefa[id], null),
     Posicao = if Texto = null then -1 else Text.PositionOf(Texto, "{"),
     Resultado = if Posicao < 0 then [sprints = {}, members = [], defaultCapacity = 8] else Json.Document(Text.Middle(Texto, Posicao))
 in
@@ -145,7 +192,7 @@ let
     NomesBuckets = Record.FromList(List.Transform(ListaBuckets, each _[name]), List.Transform(ListaBuckets, each _[id])),
     Linha = (t as record) as record =>
         let
-            Desc = Record.FieldOrDefault(t, "description", null),
+            Desc = Record.FieldOrDefault(Fonte[descricoes], t[id], null),
             Perc = Record.FieldOrDefault(t, "percentComplete", 0) ?? 0,
             Prio = Record.FieldOrDefault(t, "priority", null),
             BId = Record.FieldOrDefault(t, "bucketId", null)
@@ -187,7 +234,7 @@ let
         let
             Ids = Responsaveis(t),
             Qtde = List.Count(Ids),
-            Pts = fnTag(Record.FieldOrDefault(t, "description", null), "pts")
+            Pts = fnTag(Record.FieldOrDefault(Fonte[descricoes], t[id], null), "pts")
         in
             List.Transform(Ids, (pessoa) => [TarefaId = t[id], PessoaId = pessoa, PontosDaPessoa = if Pts = null then null else Pts / Qtde]),
     Tabela = Table.FromRecords(List.Combine(List.Transform(Lista, Linhas)), {"TarefaId", "PessoaId", "PontosDaPessoa"}, MissingField.UseNull),
@@ -343,6 +390,11 @@ RETURN DIVIDE ( SUMX ( Encerradas, Sprints[Entregue] ), SUMX ( Encerradas, Sprin
 ```dax
 Entregue por pessoa = CALCULATE ( SUM ( TarefaResponsaveis[PontosDaPessoa] ), Tarefas[Status] = "Concluída" )
 ```
+```dax
+Entregue por pessoa (sprints encerradas) = SUM ( EntregasHistorico[PontosEntregues] )
+```
+
+> **Pontos e sprint** aparecem nas tarefas abertas e nas concluídas nos últimos 14 dias, as que o fluxo "Pontos" lê. Para sprints encerradas, use `Sprints[Entregue]`, `[Entregue na sprint]` e `[Entregue por pessoa (sprints encerradas)]`, que vêm do resumo gravado pelo CID Scrum ao concluir cada sprint.
 
 Ideias de visuais:
 - **Colunas** por `Sprints[Sprint]` com `Sprints[Comprometido]` e `[Entregue na sprint]`.
@@ -357,7 +409,8 @@ Ideias de visuais:
 1. **Publicar** (*Home → Publish*) → escolha o workspace.
 2. No **Power BI Service**, no workspace, abra o **modelo semântico** (*semantic model*) → **Configurações** (*Settings*).
 3. **Credenciais da fonte de dados → Editar credenciais → OAuth2 → Entrar** (*Data source credentials → Edit credentials → OAuth2 → Sign in*) com a conta do TCE.
-4. **Atualizar → Configurar uma agenda de atualização** (*Refresh → Configure a refresh schedule*): ative, fuso **(UTC-03:00) Brasília**, horários **07:30**, **12:30** e **17:30** (meia hora depois do fluxo).
+4. **Atualizar → Configurar uma agenda de atualização** (*Refresh → Configure a refresh schedule*): ative, fuso **(UTC-03:00) Brasília** e adicione os **8 horários** que a licença Pro permite, espalhados no expediente: **08:00, 09:30, 11:00, 12:30, 14:00, 15:30, 17:00 e 18:30**.
+5. Precisa ver algo mais recente entre esses horários? No modelo semântico, clique em **Atualizar agora** (*Refresh now*). A atualização manual não entra no limite de 8 por dia, e os arquivos já estarão com no máximo 30 min (situação) e 1 h (pontos) de atraso.
 
 ---
 
@@ -365,11 +418,13 @@ Ideias de visuais:
 
 | Sintoma | O que fazer |
 |---|---|
-| Etapa **Criar arquivo** dá erro de arquivo já existente | Troque por **SharePoint → Atualizar arquivo** (*Update file*), escolhendo o `tarefas.json` da pasta, com o mesmo conteúdo `string(outputs('Montar'))`. |
-| Faltam tarefas no arquivo | Nas **Configurações** (*Settings*) da etapa `Tarefas`, se existir a opção **Paginação** (*Pagination*), ative com limite `5000`. |
-| Fluxo passa do limite diário de ações | Diminua os dias na etapa 4 (`-180` → `-90`) ou rode menos vezes por dia. |
-| **Listar membros do grupo** dá erro | Apague a etapa 3 e, na expressão da etapa 7, troque `body('Membros')?['value']` por `json('[]')`. No Power BI, a tabela `Pessoas` ficará vazia e os responsáveis aparecerão só pelo código. |
+| Etapa **Criar arquivo** dá erro de arquivo já existente | Troque por **SharePoint → Atualizar arquivo** (*Update file*), escolhendo o arquivo da pasta (`situacao.json` ou `descricoes.json`), com o mesmo conteúdo da etapa original. |
+| Tarefa nova aparece **sem pontos** | Normal até a próxima execução do fluxo "Pontos" (até 1 h). |
+| Concluídas há mais de 14 dias aparecem **sem pontos** | Esperado: use as medidas de sprints encerradas (Parte E). |
+| Faltam tarefas nos arquivos | Nas **Configurações** (*Settings*) da etapa `Tarefas` (nos dois fluxos), se existir a opção **Paginação** (*Pagination*), ative com limite `5000`. |
+| Fluxos passam do limite diário de ações | Rode o fluxo "Pontos" a cada 2 horas (tabela "Quantas ações isso gasta"). O "Situação" quase não gasta. |
+| **Listar membros do grupo** dá erro | No fluxo "Situação", apague a etapa 3 e, na expressão "Montar", troque `body('Membros')?['value']` por `json('[]')`. No Power BI, a tabela `Pessoas` ficará vazia e os responsáveis aparecerão só pelo código. |
 | Power BI: "Acesso ao recurso é proibido" (*Access to the resource is forbidden*) | Em **Configurações da fonte de dados** (*Data source settings*), apague a permissão e entre de novo com **Conta organizacional** (*Organizational account*). |
-| Coluna de pessoas vazia em `TarefaResponsaveis` | Abra o `tarefas.json` e veja como vêm os responsáveis numa tarefa. Me mande um trecho, sem as anotações, que eu ajusto a consulta. |
+| Coluna de pessoas vazia em `TarefaResponsaveis` | Abra o `situacao.json` e veja como vêm os responsáveis numa tarefa. Me mande um trecho, sem as anotações, que eu ajusto a consulta. |
 
-**Dono do fluxo:** o fluxo roda com as suas conexões. Em **Detalhes do fluxo → Proprietários** (*Details → Owners*), adicione alguém da equipe como coproprietário, para ele não parar quando você estiver ausente.
+**Dono dos fluxos:** os fluxos rodam com as suas conexões. Em cada um, **Detalhes do fluxo → Proprietários** (*Details → Owners*), adicione alguém da equipe como coproprietário, para não pararem quando você estiver ausente.
