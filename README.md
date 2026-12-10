@@ -46,6 +46,10 @@ O registro no Entra ID foi criado pela DTI (veja [`docs/pedido-ao-TI.md`](docs/p
 
 O build usa caminhos relativos, então o mesmo código funciona em qualquer endereço.
 
+## Power BI
+
+Para analisar as tarefas no Power BI, um fluxo do Power Automate exporta o plano para um arquivo no SharePoint, sem precisar de permissão nova da DTI. Passo a passo e consultas em [`powerbi/guia-power-automate-power-bi.md`](powerbi/guia-power-automate-power-bi.md).
+
 ## Desenvolvimento
 
 ```bash
