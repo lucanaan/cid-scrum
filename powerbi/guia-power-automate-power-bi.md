@@ -8,7 +8,7 @@ Planner ────────┤                                             
 
 - O **Power Automate** usa o conector do Planner com a sua conta. Não precisa de nenhuma permissão nova da DTI.
 - **Dois fluxos**, para atualizar com frequência gastando pouco:
-  - **Situação** (a cada 30 min): status, bucket, responsáveis, datas, rótulos e prioridade de todas as tarefas abertas e das concluídas nos últimos 180 dias. Lista tudo de uma vez, sem buscar tarefa por tarefa: ~7 ações por execução.
+  - **Situação** (a cada 30 min): status, bucket, responsáveis, datas, rótulos e prioridade de todas as tarefas abertas e das concluídas nos últimos 30 dias. Lista tudo de uma vez, sem buscar tarefa por tarefa: ~7 ações por execução.
   - **Pontos** (de hora em hora): a descrição (onde ficam `[pts:N]` e `[sprint:N]`) só das tarefas **abertas** e das **concluídas nos últimos 14 dias**, mais a configuração do CID Scrum. Como as tarefas ficam em média 10 dias na fila, isso é bem menos que o plano inteiro.
 - O histórico das sprints encerradas (comprometido, entregue, pontos por pessoa) já fica gravado na configuração do CID Scrum. Por isso os pontos das tarefas antigas não precisam ser lidos de novo.
 - O **Power BI** lê os dois arquivos e monta as tabelas: tarefas, pessoas, sprints e rótulos.
@@ -55,10 +55,12 @@ Na etapa **Recorrência** (*Recurrence*), abra as opções avançadas (*Show adv
 | 5 | **Operação de Dados → Compor** (*Data Operation → Compose*) | `Montar` | **Entradas** (*Inputs*): **expressão "Montar"** abaixo |
 | 6 | **SharePoint → Criar arquivo** (*Create file*) | `Salvar` | **Endereço do site** (*Site Address*): o site da equipe. **Caminho da pasta** (*Folder Path*): `CID Scrum` (escolha pelo ícone de pasta). **Nome do arquivo** (*File Name*): `situacao.json`. **Conteúdo do arquivo** (*File Content*): expressão `string(outputs('Montar'))` |
 
-**Expressão "Relevantes"** (tarefas abertas, concluídas nos últimos 180 dias e a configuração do CID Scrum):
+**Expressão "Relevantes"** (tarefas abertas, concluídas nos últimos 30 dias e a configuração do CID Scrum):
 ```
-or(less(item()?['percentComplete'], 100), greaterOrEquals(coalesce(item()?['completedDateTime'], ''), addDays(utcNow(), -180)), startsWith(item()?['title'], '⚙ Config Sprints'))
+or(less(item()?['percentComplete'], 100), greaterOrEquals(coalesce(item()?['completedDateTime'], ''), addDays(utcNow(), -30)), startsWith(item()?['title'], '⚙ Config Sprints'))
 ```
+
+> **Janela das concluídas:** o Planner sempre entrega a lista inteira ao fluxo (o conector não filtra na origem). O filtro deixa no arquivo só as abertas e as concluídas no último mês, o que deixa o arquivo e a atualização do Power BI mais leves. Para mudar a janela, troque o `30` em `-30` pelo número de dias que quiser, **no mínimo 14**: o fluxo "Pontos" lê as concluídas dos últimos 14 dias, e elas precisam existir no arquivo da situação.
 
 **Expressão "Montar":**
 ```
@@ -272,7 +274,7 @@ in
 ```
 
 #### `EntregasHistorico`
-O que cada pessoa entregou nas sprints encerradas, como foi gravado pelo CID Scrum ao concluir cada sprint. Vale mesmo para sprints mais antigas que os 180 dias do fluxo.
+O que cada pessoa entregou nas sprints encerradas, como foi gravado pelo CID Scrum ao concluir cada sprint. Vale mesmo para sprints mais antigas que os 30 dias do fluxo "Situação".
 ```powerquery
 let
     ListaSprints = Record.FieldOrDefault(Config, "sprints", {}),
