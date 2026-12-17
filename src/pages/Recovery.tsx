@@ -3,7 +3,17 @@ import { Modal } from '../components/Modal';
 import { formatRange } from '../components/ui';
 import { emptyConfig, richness, type AppConfig, type Sprint, type SprintStatus } from '../model/appConfig';
 import { readHistory } from '../model/configHistory';
-import { extractConfig, mergeSprints, reconstructSprints } from '../model/recovery';
+import { dateKey } from '../model/metrics';
+import {
+  extractConfig,
+  finalizeSprint,
+  mergeSprints,
+  outsidePeriod,
+  parseSprintDates,
+  reconstructSprints,
+  statusByDates,
+} from '../model/recovery';
+import type { Task } from '../model/task';
 import { useStore, type ConfigCandidate } from '../store';
 
 const STATUS: Record<SprintStatus, string> = { planned: 'Planejada', active: 'Ativa', closed: 'Encerrada' };
@@ -367,17 +377,27 @@ function RebuildStep({
   const { scanAllTasks } = useStore();
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [datesText, setDatesText] = useState('');
+  const [tasks, setTasks] = useState<Task[] | null>(null);
+  const today = dateKey(new Date());
+  const parsed = useMemo(() => parseSprintDates(datesText, today), [datesText, today]);
+
+  const rebuild = (list: Task[]) => {
+    const found = reconstructSprints(list, base, today, parsed.dates);
+    setExtra(found);
+    return found;
+  };
 
   const run = async () => {
     setNote(null);
     setProgress({ done: 0, total: 0 });
     try {
-      const { tasks, failed } = await scanAllTasks((done, total) => setProgress({ done, total }));
-      const found = reconstructSprints(tasks, base);
-      setExtra(found);
+      const { tasks: list, failed } = await scanAllTasks((done, total) => setProgress({ done, total }));
+      setTasks(list);
+      const found = rebuild(list);
       setNote(
         (found.length
-          ? `${found.length} sprint(s) encontrada(s) nas tarefas e ausente(s) da configuração. Confira as datas e o status abaixo.`
+          ? `${found.length} sprint(s) para recriar. Confira as datas, o status e a conferência abaixo.`
           : 'Todas as sprints das tarefas já estão na configuração escolhida.') +
           (failed ? ` Atenção: ${failed} tarefa(s) não puderam ser lidas; tente de novo depois.` : ''),
       );
@@ -388,21 +408,51 @@ function RebuildStep({
     }
   };
 
+  // Mudar datas recalcula o status pelo calendário; mudar status ou comprometido recalcula o resultado.
   const edit = (id: number, patch: Partial<Sprint>) =>
-    setExtra((extra ?? []).map((s) => (s.id === id ? { ...s, ...patch } : s)));
+    setExtra(
+      (extra ?? []).map((s) => {
+        if (s.id !== id) return s;
+        const next = { ...s, ...patch };
+        if ((patch.start || patch.end) && !patch.status) next.status = statusByDates(next.start, next.end, today);
+        return finalizeSprint(next, tasks ?? []);
+      }),
+    );
+
+  const count = (id: number) => (tasks ?? []).filter((t) => t.sprint === id);
 
   return (
     <section className="card stack">
       <h2>3. Reconstruir pelas tarefas</h2>
       <p className="muted" style={{ margin: 0 }}>
-        Lê todas as tarefas do plano, inclusive as concluídas antigas, e recria as sprints que aparecem em{' '}
-        <code>[sprint:N]</code> mas faltam na configuração. Datas vêm da data de conclusão das tarefas (o fim da
-        sprint). Pode levar alguns minutos.
+        Lê todos os cartões do plano, inclusive os concluídos antigos, junta os <code>[pts:N] [sprint:N]</code> e recria
+        as sprints que faltam na configuração. Pode levar alguns minutos.
       </p>
+      <label className="stack" style={{ gap: 4 }}>
+        <span>
+          <strong>Datas das sprints</strong> <span className="faint">(opcional, uma por linha)</span>
+        </span>
+        <textarea
+          rows={4}
+          placeholder={'Sprint 1: 16/11 a 27/11\nSprint 2: 30/11 a 11/12'}
+          value={datesText}
+          onChange={(e) => setDatesText(e.target.value)}
+        />
+        <span className="faint">
+          {datesText.trim()
+            ? `${parsed.dates.size} sprint(s) com data.` + (parsed.errors.length ? ' ' + parsed.errors.join(' ') : '')
+            : 'Sem datas, o app deduz pelas tarefas: a data de conclusão que o app grava é o fim da sprint.'}
+        </span>
+      </label>
       <div className="row">
         <button disabled={progress !== null} onClick={run}>
           {progress ? `Lendo tarefas… ${progress.done} de ${progress.total || '?'}` : 'Ler todas as tarefas'}
         </button>
+        {tasks && (
+          <button className="ghost" disabled={progress !== null} onClick={() => rebuild(tasks)}>
+            Aplicar as datas de novo
+          </button>
+        )}
       </div>
       {note && <p style={{ margin: 0 }}>{note}</p>}
       {extra && extra.length > 0 && (
@@ -414,49 +464,85 @@ function RebuildStep({
                 <th>Início</th>
                 <th>Fim</th>
                 <th>Status</th>
-                <th className="num">Comprometido*</th>
+                <th className="num">Tarefas</th>
+                <th className="num">Comprometido</th>
                 <th className="num">Entregue</th>
+                <th>Conferência</th>
               </tr>
             </thead>
             <tbody>
-              {extra.map((s) => (
-                <tr key={s.id}>
-                  <td>
-                    <input
-                      value={s.name}
-                      onChange={(e) => edit(s.id, { name: e.target.value })}
-                      style={{ width: 120 }}
-                    />
-                  </td>
-                  <td>
-                    <input type="date" value={s.start} onChange={(e) => edit(s.id, { start: e.target.value })} />
-                  </td>
-                  <td>
-                    <input
-                      type="date"
-                      value={s.end}
-                      min={s.start}
-                      onChange={(e) => edit(s.id, { end: e.target.value })}
-                    />
-                  </td>
-                  <td>
-                    <select value={s.status} onChange={(e) => edit(s.id, { status: e.target.value as SprintStatus })}>
-                      {(Object.keys(STATUS) as SprintStatus[]).map((k) => (
-                        <option key={k} value={k}>
-                          {STATUS[k]}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td className="num">{s.committed ?? '—'}</td>
-                  <td className="num">{s.result?.delivered ?? '—'}</td>
-                </tr>
-              ))}
+              {extra.map((s) => {
+                const list = count(s.id);
+                const outside = outsidePeriod(s, tasks ?? []);
+                return (
+                  <tr key={s.id}>
+                    <td>
+                      <input
+                        value={s.name}
+                        onChange={(e) => edit(s.id, { name: e.target.value })}
+                        style={{ width: 110 }}
+                        aria-label="Nome da sprint"
+                      />
+                    </td>
+                    <td>
+                      <input type="date" value={s.start} onChange={(e) => edit(s.id, { start: e.target.value })} />
+                    </td>
+                    <td>
+                      <input
+                        type="date"
+                        value={s.end}
+                        min={s.start}
+                        onChange={(e) => edit(s.id, { end: e.target.value })}
+                      />
+                    </td>
+                    <td>
+                      <select value={s.status} onChange={(e) => edit(s.id, { status: e.target.value as SprintStatus })}>
+                        {(Object.keys(STATUS) as SprintStatus[]).map((k) => (
+                          <option key={k} value={k}>
+                            {STATUS[k]}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="num">
+                      {list.filter((t) => t.completedAt).length}/{list.length}
+                    </td>
+                    <td className="num">
+                      {s.status === 'closed' ? (
+                        <input
+                          type="number"
+                          min={0}
+                          style={{ width: 84, textAlign: 'right' }}
+                          placeholder="?"
+                          aria-label={`Comprometido da ${s.name}`}
+                          value={s.committedEstimated === false && s.committed !== undefined ? s.committed : ''}
+                          onChange={(e) =>
+                            edit(
+                              s.id,
+                              e.target.value === ''
+                                ? { committed: undefined, committedEstimated: true }
+                                : { committed: Number(e.target.value), committedEstimated: false },
+                            )
+                          }
+                        />
+                      ) : (
+                        s.committed
+                      )}
+                    </td>
+                    <td className="num">{s.result?.delivered ?? '—'}</td>
+                    <td className={outside ? 'status-warn' : 'status-ok'}>
+                      {outside ? `! ${outside} concluída(s) fora do período` : '✓'}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
           <p className="faint">
-            * Estimado: soma dos pontos das tarefas que ainda estão marcadas com a sprint. Tarefas que saíram da sprint
-            ao concluí-la não entram.
+            Tarefas: concluídas/total marcadas com a sprint. Comprometido das encerradas: as tarefas não concluídas
+            saíram da sprint quando ela foi fechada, então o valor original não pode ser recalculado. Deixe "?" (fica de
+            fora da taxa de entrega) ou digite o número, se souber. Depois de restaurar, revise as capacidades na aba
+            Equipe.
           </p>
         </div>
       )}

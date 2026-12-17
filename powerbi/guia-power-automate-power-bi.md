@@ -393,9 +393,10 @@ RETURN AVERAGEX ( Ultimas, Sprints[Entregue] )
 ```
 ```dax
 Taxa de entrega =
-VAR Encerradas = FILTER ( Sprints, Sprints[Situação] = "Encerrada" )
+VAR Encerradas = FILTER ( Sprints, Sprints[Situação] = "Encerrada" && NOT ISBLANK ( Sprints[Comprometido] ) )
 RETURN DIVIDE ( SUMX ( Encerradas, Sprints[Entregue] ), SUMX ( Encerradas, Sprints[Comprometido] ) )
 ```
+> Sprints reconstruídas pela recuperação do CID Scrum ficam com **Comprometido em branco** (o valor original se perdeu). A medida acima as deixa de fora para a taxa não passar de 100%.
 ```dax
 Entregue por pessoa = CALCULATE ( SUM ( TarefaResponsaveis[PontosDaPessoa] ), Tarefas[Status] = "Concluída" )
 ```

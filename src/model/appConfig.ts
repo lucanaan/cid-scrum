@@ -28,8 +28,13 @@ export interface Sprint {
   absences: Record<string, number>; // userId -> dias úteis de ausência
   committed?: number; // pontos no início da sprint
   result?: SprintResult; // gravado ao encerrar
-  /** Recriada pela recuperação a partir das tarefas (datas e comprometido estimados). */
+  /** Recriada pela recuperação a partir das tarefas. */
   reconstructed?: boolean;
+  /**
+   * Comprometido desconhecido (sprint encerrada reconstruída: as tarefas não concluídas já tinham saído dela).
+   * `false` quando alguém informou o valor à mão. Telas e relatórios não usam o comprometido quando é `true`.
+   */
+  committedEstimated?: boolean;
 }
 
 export interface MemberConfig {

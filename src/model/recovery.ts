@@ -81,22 +81,127 @@ function mode(values: string[]): string | undefined {
   return best;
 }
 
-/**
- * Recria as sprints que aparecem nas tarefas ([sprint:N]) e faltam na configuração.
- * - fim: a data de conclusão mais comum das tarefas (o app grava o fim da sprint nela);
- *   sem isso, o último dia em que alguma foi concluída; início = fim − 13 dias;
- *   sem nenhuma data, começa no dia seguinte ao fim da sprint anterior;
- * - status: a sprint com tarefas abertas que contém hoje (ou a primeira com abertas) é a ativa,
- *   se a configuração ainda não tiver uma; outras com abertas e fim futuro ficam planejadas; o resto, encerradas;
- * - encerradas ganham resultado calculado (entregue e por pessoa); o comprometido é estimado.
- */
-export function reconstructSprints(tasks: Task[], existing: AppConfig, today: string = dateKey(new Date())): Sprint[] {
-  const known = new Set(existing.sprints.map((s) => s.id));
-  const ids = [
-    ...new Set(tasks.map((t) => t.sprint).filter((id): id is number => id !== undefined && !known.has(id))),
-  ].sort((a, b) => a - b);
+export interface SprintDates {
+  start: string; // AAAA-MM-DD
+  end: string;
+}
 
-  // Fim pelas tarefas: data de conclusão mais comum; senão, o último dia com tarefa concluída.
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** "16/11", "16/11/26", "16/11/2026" ou "2026-11-16" → AAAA-MM-DD. Sem ano, usa o mais próximo de hoje. */
+function toDateKey(text: string, today: string): string | null {
+  let y: number | undefined;
+  let m: number;
+  let d: number;
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (iso) {
+    [y, m, d] = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
+  } else {
+    const br = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/.exec(text);
+    if (!br) return null;
+    [d, m] = [Number(br[1]), Number(br[2])];
+    if (br[3]) y = br[3].length === 2 ? 2000 + Number(br[3]) : Number(br[3]);
+  }
+  if (y === undefined) {
+    y = Number(today.slice(0, 4));
+    const key = `${y}-${pad(m)}-${pad(d)}`;
+    if (key > addDays(today, 180)) y -= 1;
+    else if (key < addDays(today, -185)) y += 1;
+  }
+  const key = `${y}-${pad(m)}-${pad(d)}`;
+  return dateKey(new Date(y, m - 1, d)) === key ? key : null; // descarta 31/02 etc.
+}
+
+/**
+ * Lê as datas das sprints coladas pela pessoa, uma por linha, como "Sprint 1: 16/11 a 27/11".
+ * Aceita "a", "até", "-" ou "–" entre as datas, com ou sem ano.
+ */
+export function parseSprintDates(
+  text: string,
+  today: string = dateKey(new Date()),
+): { dates: Map<number, SprintDates>; errors: string[] } {
+  const dates = new Map<number, SprintDates>();
+  const errors: string[] = [];
+  const date = String.raw`(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)`;
+  const re = new RegExp(String.raw`sprint\D*?(\d+)\D*?` + date + String.raw`\s*(?:a|até|ate|-|–|—)\s*` + date, 'i');
+  for (const line of text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)) {
+    const m = re.exec(line);
+    const start = m && toDateKey(m[2], today);
+    let end = m && toDateKey(m[3], today);
+    if (!m || !start || !end) {
+      errors.push(`Não entendi a linha: "${line}"`);
+      continue;
+    }
+    // "21/12 a 08/01" sem ano: o fim fica no ano seguinte.
+    const endHasYear = /^\d{4}-/.test(m[3]) || /^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(m[3]);
+    if (end < start && !endHasYear) end = `${Number(end.slice(0, 4)) + 1}${end.slice(4)}`;
+    if (end < start) {
+      errors.push(`O fim vem antes do início: "${line}"`);
+      continue;
+    }
+    dates.set(Number(m[1]), { start, end });
+  }
+  return { dates, errors };
+}
+
+/** Status pelo calendário: já terminou → encerrada; contém hoje → ativa; ainda não começou → planejada. */
+export function statusByDates(start: string, end: string, today: string): SprintStatus {
+  if (end < today) return 'closed';
+  if (start > today) return 'planned';
+  return 'active';
+}
+
+/**
+ * Recalcula o que depende do status. Encerrada: resultado (entregue e por pessoa) pelas tarefas concluídas,
+ * e comprometido desconhecido, a não ser que alguém o tenha informado. Ativa ou planejada: comprometido = escopo atual.
+ */
+export function finalizeSprint(sprint: Sprint, tasks: Task[]): Sprint {
+  const list = tasks.filter((t) => t.sprint === sprint.id);
+  const next: Sprint = { ...sprint };
+  delete next.result;
+  if (next.status === 'closed') {
+    const informed = sprint.committedEstimated === false && sprint.committed !== undefined;
+    if (!informed) delete next.committed;
+    next.committedEstimated = !informed;
+    next.result = computeResult(list, next);
+  } else {
+    next.committed = sumPoints(list);
+    delete next.committedEstimated;
+  }
+  return next;
+}
+
+/** Tarefas da sprint concluídas fora do período dela (3 dias de folga depois do fim). Ajuda a conferir as datas. */
+export function outsidePeriod(sprint: Sprint, tasks: Task[]): number {
+  const limit = addDays(sprint.end, 3);
+  return tasks.filter((t) => {
+    if (t.sprint !== sprint.id || !t.completedAt) return false;
+    const day = dateKey(t.completedAt);
+    return day < sprint.start || day > limit;
+  }).length;
+}
+
+/**
+ * Recria as sprints que aparecem nas tarefas ([sprint:N]), ou nas datas informadas, e faltam na configuração.
+ * - datas: as informadas pela pessoa; senão, o fim é a data de conclusão mais comum das tarefas (o app grava
+ *   o fim da sprint nela) ou o último dia com tarefa concluída, e o início fica até 13 dias antes, sem invadir
+ *   a sprint anterior; sem nenhuma data, começa no dia seguinte ao fim da anterior;
+ * - status pelo calendário; se nenhuma contém hoje, a mais recente já iniciada e com tarefa aberta fica ativa;
+ * - encerradas ganham resultado calculado pelas tarefas e comprometido desconhecido (ver finalizeSprint).
+ */
+export function reconstructSprints(
+  tasks: Task[],
+  existing: AppConfig,
+  today: string = dateKey(new Date()),
+  informed: Map<number, SprintDates> = new Map(),
+): Sprint[] {
+  const known = new Set(existing.sprints.map((s) => s.id));
+  const tagged = tasks.map((t) => t.sprint).filter((id): id is number => id !== undefined);
+  const ids = [...new Set([...tagged, ...informed.keys()])].filter((id) => !known.has(id)).sort((a, b) => a - b);
+
   const endFromTasks = (list: Task[]) =>
     mode(list.filter((t) => t.dueAt).map((t) => dateKey(t.dueAt!))) ??
     list
@@ -106,44 +211,49 @@ export function reconstructSprints(tasks: Task[], existing: AppConfig, today: st
       .pop();
 
   const ends = new Map<number, string>(existing.sprints.map((s) => [s.id, s.end]));
-  const drafts = ids.map((id) => {
+  const previousEnd = (id: number) => [...ends.entries()].filter(([k]) => k < id).sort((a, b) => b[0] - a[0])[0]?.[1];
+
+  const drafts: Sprint[] = ids.map((id) => {
     const list = tasks.filter((t) => t.sprint === id);
-    let end = endFromTasks(list);
-    let start: string;
-    if (end) {
-      start = addDays(end, -13);
-    } else {
-      // Sem nenhuma data nas tarefas: logo depois da sprint anterior (ou a partir de hoje).
-      const previous = [...ends.entries()].filter(([k]) => k < id).sort((a, b) => b[0] - a[0])[0];
-      start = previous ? addDays(previous[1], 1) : today;
-      end = addDays(start, 13);
+    let { start, end } = informed.get(id) ?? { start: '', end: '' };
+    if (!start) {
+      const prev = previousEnd(id);
+      const fromTasks = endFromTasks(list);
+      if (fromTasks) {
+        end = fromTasks;
+        start = addDays(end, -13);
+        if (prev && start <= prev) start = addDays(prev, 1);
+      } else {
+        start = prev ? addDays(prev, 1) : today;
+        end = addDays(start, 13);
+      }
     }
     ends.set(id, end);
-    return { id, list, start, end, open: list.some((t) => !t.completedAt) };
-  });
-
-  const hasActive = existing.sprints.some((s) => s.status === 'active');
-  const withOpen = drafts.filter((d) => d.open);
-  const activeId = hasActive
-    ? undefined
-    : (withOpen.find((d) => d.start <= today && today <= d.end) ?? withOpen[0])?.id;
-
-  return drafts.map(({ id, list, start, end, open }) => {
-    const status: SprintStatus = id === activeId ? 'active' : open && end >= today ? 'planned' : 'closed';
-    const sprint: Sprint = {
+    return {
       id,
       name: `Sprint ${id}`,
       start,
       end,
       goal: '',
-      status,
+      status: statusByDates(start, end, today),
       absences: {},
-      committed: sumPoints(list),
       reconstructed: true,
     };
-    if (status === 'closed') sprint.result = computeResult(list, sprint);
-    return sprint;
   });
+
+  // Uma só ativa: a da configuração, se já houver; senão a do calendário ou, no intervalo entre sprints,
+  // a mais recente já iniciada que ainda tem tarefas abertas.
+  const hasActive = existing.sprints.some((s) => s.status === 'active');
+  if (hasActive) {
+    drafts.forEach((d) => d.status === 'active' && (d.status = 'planned'));
+  } else if (!drafts.some((d) => d.status === 'active')) {
+    const late = [...drafts]
+      .reverse()
+      .find((d) => d.start <= today && tasks.some((t) => t.sprint === d.id && !t.completedAt));
+    if (late) late.status = 'active';
+  }
+
+  return drafts.map((d) => finalizeSprint(d, tasks));
 }
 
 /** Junta à configuração as sprints que ela ainda não tem. */

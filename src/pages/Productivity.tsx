@@ -19,10 +19,14 @@ export function Productivity() {
     [config.sprints, tasks],
   );
   const closed = rows.filter((r) => r.sprint.status === 'closed');
+  // Sprints reconstruídas depois da perda de dados não têm o comprometido original: ficam fora da taxa.
+  const knownCommitted = (r: (typeof rows)[number]) => !r.sprint.committedEstimated;
+  const withRate = closed.filter(knownCommitted);
+  const hasUnknown = rows.some((r) => !knownCommitted(r));
 
   const vel = velocity(config);
   const rate = (r: (typeof rows)[number]) => (r.result.committed ? r.result.delivered / r.result.committed : 0);
-  const avgRate = closed.length ? closed.reduce((s, r) => s + rate(r), 0) / closed.length : null;
+  const avgRate = withRate.length ? withRate.reduce((s, r) => s + rate(r), 0) / withRate.length : null;
   const last = closed[closed.length - 1];
   const prev = closed[closed.length - 2];
   const trend = last && prev ? round1(last.result.delivered - prev.result.delivered) : null;
@@ -42,7 +46,7 @@ export function Productivity() {
         datasets: [
           {
             label: 'Comprometido',
-            data: rows.map((r) => r.result.committed),
+            data: rows.map((r) => (knownCommitted(r) ? r.result.committed : null)),
             backgroundColor: cssVar('--neutral-mark'),
             borderRadius: { topLeft: 4, topRight: 4 },
             borderSkipped: 'bottom',
@@ -133,9 +137,9 @@ export function Productivity() {
                   <td>
                     {r.sprint.name} {r.sprint.status === 'active' && <span className="chip">em andamento</span>}
                   </td>
-                  <td className="num">{r.result.committed}</td>
+                  <td className="num">{knownCommitted(r) ? r.result.committed : '—'}</td>
                   <td className="num">{r.result.delivered}</td>
-                  <td className="num">{Math.round(rate(r) * 100)}%</td>
+                  <td className="num">{knownCommitted(r) ? `${Math.round(rate(r) * 100)}%` : '—'}</td>
                   <td className="num">
                     {r.result.completedTasks}/{r.result.totalTasks}
                   </td>
@@ -144,6 +148,12 @@ export function Productivity() {
             </tbody>
           </table>
         </div>
+        {hasUnknown && (
+          <p className="faint" style={{ marginBottom: 0 }}>
+            — Sprints reconstruídas depois da perda de dados: o comprometido original é desconhecido, por isso ficam fora
+            da taxa de entrega. A velocidade e as entregas continuam valendo.
+          </p>
+        )}
       </section>
 
       <section className="card">

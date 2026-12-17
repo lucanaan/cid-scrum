@@ -22,7 +22,7 @@ import {
  * - duplicada: além da original, há uma configuração vazia criada depois.
  */
 const SCENARIO = new URLSearchParams(globalThis.location?.search ?? '').get('cenario');
-const STORAGE_KEY = 'planner-sprints-demo-v3' + (SCENARIO ? `-${SCENARIO}` : '');
+const STORAGE_KEY = 'planner-sprints-demo-v4' + (SCENARIO ? `-${SCENARIO}` : '');
 const PLAN: PlannerPlan = { id: 'demo-plan', title: 'Equipe de Produto (demo)' };
 
 const USERS: GraphUser[] = [
@@ -133,7 +133,8 @@ function seed(): Store {
       percentComplete: percent,
       createdDateTime: addDays(monday, -60 + i).toISOString(),
       completedDateTime: completed?.toISOString() ?? null,
-      dueDateTime: null,
+      // Como no app real desde 13/11: ao entrar na sprint, a data de conclusão vira o fim dela.
+      dueDateTime: sprint && sprint.id >= 3 ? new Date(sprint.end + 'T12:00:00').toISOString() : null,
       orderHint: String(i),
       assignments: assignee ? { [assignee]: {} } : {},
       '@odata.etag': etag(),
