@@ -17,6 +17,13 @@ function parseDay(key: string): Date {
   return new Date(y, m - 1, d);
 }
 
+/** Soma `n` dias a uma data AAAA-MM-DD (horário local). */
+export function addDays(key: string, n: number): string {
+  const d = parseDay(key);
+  d.setDate(d.getDate() + n);
+  return dateKey(d);
+}
+
 /** Todos os dias de `start` a `end`, inclusive. */
 export function daysBetween(start: string, end: string): string[] {
   const out: string[] = [];

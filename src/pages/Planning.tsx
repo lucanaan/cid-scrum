@@ -20,7 +20,8 @@ export function Planning() {
   const editable = config.sprints.filter((s) => s.status !== 'closed').sort((a, b) => a.start.localeCompare(b.start));
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
-  const sprint = editable.find((s) => s.id === selectedId) ?? editable.find((s) => s.status === 'planned') ?? editable[0];
+  const sprint =
+    editable.find((s) => s.id === selectedId) ?? editable.find((s) => s.status === 'planned') ?? editable[0];
 
   return (
     <>
@@ -80,6 +81,8 @@ function NewSprint({ onDone }: { onDone: (id?: number) => void }) {
         return { ...c, sprints: [...c.sprints, sprint] };
       });
       onDone(nextSprintId(cfg) - 1);
+    } catch {
+      // O erro já aparece na faixa vermelha do app.
     } finally {
       setBusy(false);
     }
@@ -103,7 +106,11 @@ function NewSprint({ onDone }: { onDone: (id?: number) => void }) {
         </label>
         <label className="stack grow" style={{ gap: 4, minWidth: 200 }}>
           <span className="faint">Meta (opcional)</span>
-          <input value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="O que esta sprint precisa entregar?" />
+          <input
+            value={goal}
+            onChange={(e) => setGoal(e.target.value)}
+            placeholder="O que esta sprint precisa entregar?"
+          />
         </label>
       </div>
       <div className="row">
@@ -130,7 +137,9 @@ function SprintPlan({ sprint }: { sprint: Sprint }) {
     return tasks
       .filter((t) => !t.completedAt && t.sprint === undefined)
       .filter((t) => !q || t.title.toLowerCase().includes(q))
-      .sort((a, b) => Number(a.points === undefined) - Number(b.points === undefined) || a.title.localeCompare(b.title));
+      .sort(
+        (a, b) => Number(a.points === undefined) - Number(b.points === undefined) || a.title.localeCompare(b.title),
+      );
   }, [tasks, query]);
 
   const total = sumPoints(inSprint);
@@ -174,7 +183,11 @@ function SprintPlan({ sprint }: { sprint: Sprint }) {
   return (
     <>
       <div className="stats">
-        <Stat label="Pontos na sprint" value={total} sub={`${inSprint.length} tarefas${unestimated ? ` · ${unestimated} sem estimativa` : ''}`} />
+        <Stat
+          label="Pontos na sprint"
+          value={total}
+          sub={`${inSprint.length} tarefas${unestimated ? ` · ${unestimated} sem estimativa` : ''}`}
+        />
         <Stat label="Capacidade da equipe" value={capacity} sub="Descontando ausências" />
         <Stat
           label="Velocidade média"
@@ -196,7 +209,10 @@ function SprintPlan({ sprint }: { sprint: Sprint }) {
       <section className="card stack">
         <div className="row">
           <h2 className="grow">
-            {sprint.name} <span className="faint">· {formatRange(sprint.start, sprint.end)} · {businessDays(sprint.start, sprint.end)} dias úteis</span>
+            {sprint.name}{' '}
+            <span className="faint">
+              · {formatRange(sprint.start, sprint.end)} · {businessDays(sprint.start, sprint.end)} dias úteis
+            </span>
           </h2>
           <button className="ghost small" onClick={() => setEditing(true)}>
             ✎ Editar
@@ -214,7 +230,11 @@ function SprintPlan({ sprint }: { sprint: Sprint }) {
         </div>
         {starting && <StartSprintDialog sprint={sprint} onClose={() => setStarting(false)} />}
         {editing && <EditSprintDialog sprint={sprint} onClose={() => setEditing(false)} />}
-        {sprint.goal && <p className="muted" style={{ margin: 0 }}>Meta: {sprint.goal}</p>}
+        {sprint.goal && (
+          <p className="muted" style={{ margin: 0 }}>
+            Meta: {sprint.goal}
+          </p>
+        )}
         {active && sprint.status === 'planned' && (
           <p className="faint" style={{ margin: 0 }}>
             A {active.name} ainda está ativa. Conclua-a na aba Sprint ativa para iniciar esta.
@@ -224,7 +244,12 @@ function SprintPlan({ sprint }: { sprint: Sprint }) {
         <h3 style={{ marginTop: 8 }}>Carga por pessoa</h3>
         <div className="stack">
           {memberIds.map((id) => (
-            <LoadBar key={id} label={userName(id)} points={load[id] ?? 0} capacity={memberCapacity(config, sprint, id)} />
+            <LoadBar
+              key={id}
+              label={userName(id)}
+              points={load[id] ?? 0}
+              capacity={memberCapacity(config, sprint, id)}
+            />
           ))}
           {load[UNASSIGNED] ? (
             <p className="faint" style={{ margin: 0 }}>
@@ -240,7 +265,12 @@ function SprintPlan({ sprint }: { sprint: Sprint }) {
         <section className="card">
           <div className="row" style={{ marginBottom: 10 }}>
             <h2 className="grow">Backlog ({candidates.length})</h2>
-            <input placeholder="Buscar…" value={query} onChange={(e) => setQuery(e.target.value)} style={{ width: 160 }} />
+            <input
+              placeholder="Buscar…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              style={{ width: 160 }}
+            />
           </div>
           {doing.length > 0 && (
             <button className="small" style={{ marginBottom: 10 }} disabled={addingDoing} onClick={addDoing}>
@@ -356,6 +386,8 @@ function Absences({ sprint }: { sprint: Sprint }) {
         }),
       }));
       setDraft({});
+    } catch {
+      // O erro já aparece na faixa vermelha do app.
     } finally {
       setSaving(false);
     }

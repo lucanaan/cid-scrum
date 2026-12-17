@@ -1,16 +1,33 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ConflictError, type TaskPatch, type GraphUser, type PlannerApi, type PlannerBucket, type PlannerPlan } from './graph/types';
 import {
+  ConflictError,
+  type TaskPatch,
+  type GraphUser,
+  type PlannerApi,
+  type PlannerBucket,
+  type PlannerPlan,
+} from './graph/types';
+import {
+  backupDay,
+  CONFIG_BACKUP_TITLE,
+  CONFIG_DUPLICATE_TITLE,
   CONFIG_TASK_TITLE,
+  configKind,
   emptyConfig,
   parseConfig,
+  readConfig,
+  richness,
+  serializeBackup,
   serializeConfig,
   type AppConfig,
+  type ConfigKind,
+  type ConfigStatus,
   type Sprint,
 } from './model/appConfig';
+import { pushHistory } from './model/configHistory';
 import { parseTags, updateTags, type Tags } from './model/tags';
 import { tasksToLoad } from './model/loading';
-import { dueForSprintEnd, sameDay } from './model/metrics';
+import { dateKey, dueForSprintEnd, sameDay } from './model/metrics';
 import { STATUS_PERCENT, toTask, type Status, type Task } from './model/task';
 
 interface State {
@@ -22,8 +39,29 @@ interface State {
   users: Record<string, GraphUser>;
   /** Descrições (pontos e sprint) ainda chegando em segundo plano. */
   detailsProgress: { done: number; total: number } | null;
+  /**
+   * ok: configuração lida normalmente; missing: o plano não tem tarefa de configuração;
+   * corrupt: existe, mas não dá para ler; suspicious: está vazia, mas as tarefas têm [sprint:N].
+   * Nos três últimos casos o app abre a recuperação em vez de seguir como se não houvesse sprints.
+   */
+  configStatus: 'ok' | 'missing' | 'corrupt' | 'suspicious';
+  /** Outras tarefas de configuração encontradas além da que está em uso. */
+  duplicateConfigIds: string[];
+  /** Tarefas cuja descrição (pontos e sprint) não pôde ser lida neste carregamento. */
+  detailsFailed: number;
   loading: boolean;
   error: string | null;
+}
+
+export interface ConfigCandidate {
+  id: string;
+  title: string;
+  kind: ConfigKind;
+  createdAt: string;
+  status: ConfigStatus;
+  config: AppConfig;
+  /** É a configuração que o app está usando. */
+  current: boolean;
 }
 
 interface Store extends State {
@@ -52,6 +90,14 @@ interface Store extends State {
   /** Lê a descrição atual de uma tarefa (usado pelo poker) e atualiza o estado local. */
   reloadTask(taskId: string): Promise<Task | undefined>;
   reloadConfig(): Promise<AppConfig>;
+  /** Tarefas de configuração do plano (oficial, cópias de segurança e duplicadas), com o que cada uma contém. */
+  findConfigCandidates(): Promise<ConfigCandidate[]>;
+  /** Grava esta configuração como a oficial do plano (cria a tarefa se faltar) e recarrega tudo. */
+  restoreConfig(config: AppConfig): Promise<void>;
+  /** Renomeia as outras tarefas de configuração como duplicadas, para o app sempre usar `keepId`. */
+  markDuplicates(keepId: string): Promise<void>;
+  /** Lê todas as tarefas do plano com descrição, inclusive concluídas antigas (para reconstruir sprints). */
+  scanAllTasks(onProgress: (done: number, total: number) => void): Promise<{ tasks: Task[]; failed: number }>;
   userName(id: string): string;
   clearError(): void;
 }
@@ -82,6 +128,9 @@ const initial: State = {
   configTaskId: null,
   users: {},
   detailsProgress: null,
+  configStatus: 'ok',
+  duplicateConfigIds: [],
+  detailsFailed: 0,
   loading: false,
   error: null,
 };
@@ -113,6 +162,16 @@ export function StoreProvider({ api, me, children }: { api: PlannerApi; me: Grap
 
   // Cada carregamento tem um número; resultados de um carregamento antigo (troca de plano) são ignorados.
   const loadSeq = useRef(0);
+  // Cópia de segurança diária da configuração no Planner (ver maybeBackup).
+  const backupRef = useRef<{ taskId: string | null; day: string | null; configBucketId: string | null }>({
+    taskId: null,
+    day: null,
+    configBucketId: null,
+  });
+  const planRef = useRef(state.plan);
+  planRef.current = state.plan;
+  const bucketsRef = useRef(state.buckets);
+  bucketsRef.current = state.buckets;
 
   const load = useCallback(
     async (plan: PlannerPlan) => {
@@ -121,27 +180,44 @@ export function StoreProvider({ api, me, children }: { api: PlannerApi; me: Grap
       setState((s) => ({ ...s, plan, loading: true, error: null, detailsProgress: null }));
       try {
         const [buckets, raw] = await Promise.all([api.listBuckets(plan.id), api.listTasks(plan.id)]);
-        const cfgTask = raw.find((t) => t.title === CONFIG_TASK_TITLE);
-        let configTaskId: string;
-        let config: AppConfig;
-        if (cfgTask) {
-          configTaskId = cfgTask.id;
-          config = parseConfig((await api.getDetails(cfgTask.id)).description);
-        } else {
-          if (!buckets.length) throw new Error('O plano não tem nenhum bucket. Crie um no Planner primeiro.');
-          config = emptyConfig();
-          const created = await api.createTask(plan.id, buckets[0].id, CONFIG_TASK_TITLE);
-          const details = await api.getDetails(created.id);
-          await api.updateDescription(created.id, details.etag, serializeConfig(config));
-          // Concluída, ela fica escondida em "Tarefas concluídas" no quadro do Planner.
-          await api.updateTask(created.id, created['@odata.etag'], { percentComplete: 100 });
-          configTaskId = created.id;
+        // Nunca cria a configuração sozinho: se ela não aparecer (instabilidade, tarefa apagada,
+        // outro plano), o app abre a recuperação em vez de começar do zero por cima das sprints.
+        const candidates = raw.filter((t) => configKind(t.title) === 'config');
+        let configTaskId: string | null = null;
+        let config = emptyConfig();
+        let configStatus: State['configStatus'] = 'missing';
+        if (candidates.length) {
+          const read = await Promise.all(
+            candidates.map(async (t) => ({ t, r: readConfig((await api.getDetails(t.id)).description) })),
+          );
+          const usable = read
+            .filter((x) => x.r.status !== 'corrupt')
+            .sort(
+              (a, b) =>
+                richness(b.r.config) - richness(a.r.config) ||
+                (a.t.createdDateTime ?? '').localeCompare(b.t.createdDateTime ?? ''),
+            );
+          if (usable.length) {
+            configTaskId = usable[0].t.id;
+            config = usable[0].r.config;
+            configStatus = 'ok';
+          } else {
+            configTaskId = read[0].t.id;
+            configStatus = 'corrupt';
+          }
         }
+        const configTask = raw.find((t) => t.id === configTaskId);
+        backupRef.current = {
+          taskId: raw.find((t) => configKind(t.title) === 'backup')?.id ?? null,
+          day: null,
+          configBucketId: configTask?.bucketId ?? null,
+        };
+        if (configStatus === 'ok') pushHistory(plan.id, config);
         if (!current()) return;
 
         // Só abertas e concluídas das sprints atuais; as descrições chegam depois.
         const selected = tasksToLoad(
-          raw.filter((t) => t.id !== configTaskId),
+          raw.filter((t) => !configKind(t.title)),
           config,
         );
         const tasks = selected.map((t) => toTask({ ...t, details: { description: '', etag: '' } }));
@@ -158,6 +234,9 @@ export function StoreProvider({ api, me, children }: { api: PlannerApi; me: Grap
           configTaskId,
           users: {},
           detailsProgress: tasks.length ? { done: 0, total: tasks.length } : null,
+          configStatus,
+          duplicateConfigIds: candidates.map((t) => t.id).filter((id) => id !== configTaskId),
+          detailsFailed: 0,
           loading: false,
           error: null,
         });
@@ -167,10 +246,12 @@ export function StoreProvider({ api, me, children }: { api: PlannerApi; me: Grap
         ids.add(me.id);
         api
           .getUsers([...ids])
-          .then((list) => current() && setState((s) => ({ ...s, users: Object.fromEntries(list.map((u) => [u.id, u])) })))
+          .then(
+            (list) => current() && setState((s) => ({ ...s, users: Object.fromEntries(list.map((u) => [u.id, u])) })),
+          )
           .catch(fail);
 
-        await api.loadDetails(
+        const { failed } = await api.loadDetails(
           tasks.map((t) => t.id),
           (loaded, done, total) => {
             if (!current()) return;
@@ -183,7 +264,16 @@ export function StoreProvider({ api, me, children }: { api: PlannerApi; me: Grap
             setState((s) => ({ ...s, tasks: s.tasks.map(apply), detailsProgress: { done, total } }));
           },
         );
-        if (current()) setState((s) => ({ ...s, detailsProgress: null }));
+        if (!current()) return;
+        // Configuração sem sprints num plano cujas tarefas têm [sprint:N]: foi perdida, não é um plano novo.
+        const lost =
+          configStatus === 'ok' && config.sprints.length === 0 && tasksRef.current.some((t) => t.sprint !== undefined);
+        setState((s) => ({
+          ...s,
+          detailsProgress: null,
+          detailsFailed: failed.length,
+          configStatus: lost ? 'suspicious' : s.configStatus,
+        }));
       } catch (e) {
         if (current()) fail(e);
       }
@@ -253,7 +343,9 @@ export function StoreProvider({ api, me, children }: { api: PlannerApi; me: Grap
         const raw = await api.updateTask(taskId, task.etag, patch);
         replaceTask(toTask({ ...raw, details: { description: task.description, etag: task.detailsEtag } }));
       } catch (e) {
-        fail(e instanceof ConflictError ? new Error('A tarefa mudou no Planner. Clique em Atualizar e tente de novo.') : e);
+        fail(
+          e instanceof ConflictError ? new Error('A tarefa mudou no Planner. Clique em Atualizar e tente de novo.') : e,
+        );
       }
     },
     [api, fail],
@@ -308,24 +400,183 @@ export function StoreProvider({ api, me, children }: { api: PlannerApi; me: Grap
     return config;
   }, [api, state.configTaskId, state.config]);
 
+  /** Cria uma tarefa concluída (fica escondida em "Tarefas concluídas") com esta descrição. */
+  const createHiddenTask = useCallback(
+    async (bucketId: string, title: string, description: string) => {
+      const plan = planRef.current!;
+      const created = await api.createTask(plan.id, bucketId, title);
+      const details = await api.getDetails(created.id);
+      await api.updateDescription(created.id, details.etag, description);
+      await api.updateTask(created.id, created['@odata.etag'], { percentComplete: 100 });
+      return created.id;
+    },
+    [api],
+  );
+
+  /**
+   * No primeiro salvamento de cada dia, copia a configuração de antes da mudança para a tarefa de
+   * cópia de segurança, num bucket diferente do da configuração. Nunca troca uma cópia por uma
+   * configuração vazia. Falhas aqui não atrapalham o que a pessoa estava fazendo.
+   */
+  const maybeBackup = useCallback(
+    async (previous: AppConfig) => {
+      const today = dateKey(new Date());
+      const b = backupRef.current;
+      if (richness(previous) === 0 || b.day === today || !planRef.current) return;
+      const text = serializeBackup(previous, today);
+      if (b.taskId) {
+        const d = await api.getDetails(b.taskId);
+        if (backupDay(d.description) !== today) await api.updateDescription(b.taskId, d.etag, text);
+      } else {
+        const buckets = bucketsRef.current;
+        const bucket = [...buckets].reverse().find((x) => x.id !== b.configBucketId) ?? buckets[buckets.length - 1];
+        if (!bucket) return;
+        b.taskId = await createHiddenTask(bucket.id, CONFIG_BACKUP_TITLE, text);
+      }
+      b.day = today;
+    },
+    [api, createHiddenTask],
+  );
+
   const updateConfig = useCallback(
     async (fn: (c: AppConfig) => AppConfig) => {
       const id = state.configTaskId;
-      if (!id) throw new Error('Configuração não carregada');
       try {
-        return await withRetry(async () => {
+        if (!id || state.configStatus === 'missing') {
+          throw new Error(
+            'A configuração das sprints não foi encontrada. Use "Recuperar configuração" antes de continuar.',
+          );
+        }
+        if (state.configStatus === 'corrupt') {
+          throw new Error(
+            'A configuração das sprints está danificada. Use "Recuperar configuração" antes de continuar.',
+          );
+        }
+        let previous = emptyConfig();
+        const next = await withRetry(async () => {
           const current = await api.getDetails(id);
-          const next = fn(parseConfig(current.description));
-          await api.updateDescription(id, current.etag, serializeConfig(next));
-          setState((s) => ({ ...s, config: next }));
-          return next;
+          const read = readConfig(current.description);
+          // Nunca grava por cima de uma configuração que não conseguiu ler.
+          if (read.status === 'corrupt') {
+            setState((s) => ({ ...s, configStatus: 'corrupt' }));
+            throw new Error(
+              'A configuração das sprints no Planner está danificada. Use "Recuperar configuração" antes de continuar.',
+            );
+          }
+          previous = read.config;
+          const updated = fn(read.config);
+          await api.updateDescription(id, current.etag, serializeConfig(updated));
+          return updated;
         });
+        if (planRef.current) {
+          pushHistory(planRef.current.id, previous);
+          pushHistory(planRef.current.id, next);
+        }
+        setState((s) => ({ ...s, config: next }));
+        await maybeBackup(previous).catch(() => undefined);
+        return next;
       } catch (e) {
         fail(e);
         throw e;
       }
     },
-    [api, state.configTaskId, fail],
+    [api, state.configTaskId, state.configStatus, fail, maybeBackup],
+  );
+
+  const findConfigCandidates = useCallback(async () => {
+    const plan = planRef.current;
+    if (!plan) return [];
+    const raw = await api.listTasks(plan.id);
+    const found = raw.filter((t) => configKind(t.title));
+    const list = await Promise.all(
+      found.map(async (t): Promise<ConfigCandidate> => {
+        const r = readConfig((await api.getDetails(t.id)).description);
+        return {
+          id: t.id,
+          title: t.title,
+          kind: configKind(t.title)!,
+          createdAt: t.createdDateTime,
+          status: r.status,
+          config: r.config,
+          current: t.id === state.configTaskId,
+        };
+      }),
+    );
+    return list.sort((a, b) => richness(b.config) - richness(a.config));
+  }, [api, state.configTaskId]);
+
+  const restoreConfig = useCallback(
+    async (config: AppConfig) => {
+      const plan = planRef.current;
+      if (!plan) return;
+      try {
+        let id = state.configTaskId;
+        if (id && state.configStatus === 'corrupt') {
+          // Preserva o texto danificado para consulta: a tarefa vira "duplicada" e a configuração vai para uma nova.
+          const t = (await api.listTasks(plan.id)).find((x) => x.id === id);
+          if (t) await api.updateTask(t.id, t['@odata.etag'], { title: CONFIG_DUPLICATE_TITLE });
+          id = null;
+        }
+        if (id) {
+          await withRetry(async () => {
+            const d = await api.getDetails(id!);
+            // Guarda o que estava lá antes, se tinha dados, para dar para voltar atrás.
+            pushHistory(plan.id, readConfig(d.description).config);
+            await api.updateDescription(id!, d.etag, serializeConfig(config));
+          });
+        } else {
+          const bucket = bucketsRef.current[0];
+          if (!bucket) throw new Error('O plano não tem nenhum bucket. Crie um no Planner primeiro.');
+          id = await createHiddenTask(bucket.id, CONFIG_TASK_TITLE, serializeConfig(config));
+        }
+        pushHistory(plan.id, config);
+        await load(plan);
+      } catch (e) {
+        fail(e);
+        throw e;
+      }
+    },
+    [api, state.configTaskId, state.configStatus, createHiddenTask, load, fail],
+  );
+
+  const markDuplicates = useCallback(
+    async (keepId: string) => {
+      const plan = planRef.current;
+      if (!plan) return;
+      try {
+        const raw = await api.listTasks(plan.id);
+        for (const t of raw.filter((x) => configKind(x.title) === 'config' && x.id !== keepId)) {
+          await withRetry(async () => {
+            await api.updateTask(t.id, t['@odata.etag'], { title: CONFIG_DUPLICATE_TITLE });
+          });
+        }
+        await load(plan);
+      } catch (e) {
+        fail(e);
+        throw e;
+      }
+    },
+    [api, load, fail],
+  );
+
+  const scanAllTasks = useCallback(
+    async (onProgress: (done: number, total: number) => void) => {
+      const plan = planRef.current;
+      if (!plan) return { tasks: [], failed: 0 };
+      const raw = (await api.listTasks(plan.id)).filter((t) => !configKind(t.title));
+      const details = new Map<string, { description: string; etag: string }>();
+      onProgress(0, raw.length);
+      const { failed } = await api.loadDetails(
+        raw.map((t) => t.id),
+        (loaded, done, total) => {
+          loaded.forEach((d, id) => details.set(id, d));
+          onProgress(done, total);
+        },
+      );
+      const tasks = raw.map((t) => toTask({ ...t, details: details.get(t.id) ?? { description: '', etag: '' } }));
+      return { tasks, failed: failed.length };
+    },
+    [api],
   );
 
   const store = useMemo<Store>(() => {
@@ -363,10 +614,32 @@ export function StoreProvider({ api, me, children }: { api: PlannerApi; me: Grap
       updateConfig,
       reloadTask,
       reloadConfig,
-      userName: (id: string) => (id === '' ? 'Sem responsável' : state.users[id]?.displayName ?? 'Carregando…'),
+      findConfigCandidates,
+      restoreConfig,
+      markDuplicates,
+      scanAllTasks,
+      userName: (id: string) => (id === '' ? 'Sem responsável' : (state.users[id]?.displayName ?? 'Carregando…')),
       clearError: () => setState((s) => ({ ...s, error: null })),
     };
-  }, [state, api, me, load, setTags, mutateTags, setTagsMany, moveToSprint, setStatus, setAssignee, updateConfig, reloadTask, reloadConfig]);
+  }, [
+    state,
+    api,
+    me,
+    load,
+    setTags,
+    mutateTags,
+    setTagsMany,
+    moveToSprint,
+    setStatus,
+    setAssignee,
+    updateConfig,
+    reloadTask,
+    reloadConfig,
+    findConfigCandidates,
+    restoreConfig,
+    markDuplicates,
+    scanAllTasks,
+  ]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

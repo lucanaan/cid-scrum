@@ -1,14 +1,9 @@
 import { useState } from 'react';
 import { nextSprintId, type AppConfig, type Sprint } from '../model/appConfig';
-import { businessDays, computeResult, daysBetween, dateKey, sprintTasks, sumPoints } from '../model/metrics';
+import { addDays, businessDays, computeResult, daysBetween, dateKey, sprintTasks, sumPoints } from '../model/metrics';
 import { useStore } from '../store';
 import { Modal } from './Modal';
 import { formatDate } from './ui';
-
-export function addDays(key: string, n: number): string {
-  const [y, m, d] = key.split('-').map(Number);
-  return dateKey(new Date(y, m - 1, d + n));
-}
 
 function nextMonday(): string {
   const d = new Date();
@@ -22,7 +17,15 @@ export function newSprint(c: AppConfig): Sprint {
   const length = last ? daysBetween(last.start, last.end).length : 14;
   const start = last ? addDays(last.end, 1) : nextMonday();
   const id = nextSprintId(c);
-  return { id, name: `Sprint ${id}`, start, end: addDays(start, length - 1), goal: '', status: 'planned', absences: {} };
+  return {
+    id,
+    name: `Sprint ${id}`,
+    start,
+    end: addDays(start, length - 1),
+    goal: '',
+    status: 'planned',
+    absences: {},
+  };
 }
 
 const DURATIONS = [7, 14, 21, 28];
@@ -64,6 +67,8 @@ export function StartSprintDialog({ sprint, onClose }: { sprint: Sprint; onClose
         ),
       }));
       onClose();
+    } catch {
+      // O erro já aparece na faixa vermelha do app.
     } finally {
       setBusy(false);
     }
@@ -122,8 +127,11 @@ export function StartSprintDialog({ sprint, onClose }: { sprint: Sprint; onClose
         <span>Data de início *</span>
         <input type="date" value={start} onChange={(e) => changeStart(e.target.value)} />
         <small className="faint">
-          Início planejado: <strong>{formatDate(sprint.start)}/{sprint.start.slice(0, 4)}</strong>. A data de início
-          afeta a velocidade e o burndown.
+          Início planejado:{' '}
+          <strong>
+            {formatDate(sprint.start)}/{sprint.start.slice(0, 4)}
+          </strong>
+          . A data de início afeta a velocidade e o burndown.
         </small>
       </label>
       <label className="field">
@@ -175,6 +183,8 @@ export function CompleteSprintDialog({ sprint, onClose }: { sprint: Sprint; onCl
         updated.sprints.find((s) => s.id === targetId),
       );
       onClose();
+    } catch {
+      // O erro já aparece na faixa vermelha do app.
     } finally {
       setBusy(false);
     }
@@ -197,8 +207,8 @@ export function CompleteSprintDialog({ sprint, onClose }: { sprint: Sprint; onCl
     >
       <p>
         A sprint tem <strong>{done.length}</strong> {done.length === 1 ? 'tarefa concluída' : 'tarefas concluídas'} (
-        {sumPoints(done)} pts) e <strong>{open.length}</strong> {open.length === 1 ? 'tarefa aberta' : 'tarefas abertas'} (
-        {sumPoints(open)} pts).
+        {sumPoints(done)} pts) e <strong>{open.length}</strong>{' '}
+        {open.length === 1 ? 'tarefa aberta' : 'tarefas abertas'} ({sumPoints(open)} pts).
       </p>
       <ul className="muted" style={{ paddingLeft: 20, margin: 0 }}>
         <li>As concluídas entram no histórico de produtividade.</li>
@@ -240,6 +250,8 @@ export function EditSprintDialog({ sprint, onClose }: { sprint: Sprint; onClose:
         sprints: c.sprints.map((s) => (s.id === sprint.id ? { ...s, name: name.trim(), start, end, goal } : s)),
       }));
       onClose();
+    } catch {
+      // O erro já aparece na faixa vermelha do app.
     } finally {
       setBusy(false);
     }
@@ -279,8 +291,8 @@ export function EditSprintDialog({ sprint, onClose }: { sprint: Sprint; onClose:
       </label>
       {sprint.status === 'active' && start < sprint.start && (
         <p className="faint">
-          Depois de salvar, clique em <strong>Atualizar</strong> para o burndown incluir as tarefas concluídas desde a nova
-          data de início.
+          Depois de salvar, clique em <strong>Atualizar</strong> para o burndown incluir as tarefas concluídas desde a
+          nova data de início.
         </p>
       )}
     </Modal>

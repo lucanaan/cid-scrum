@@ -41,6 +41,7 @@ export interface TaskWithDetails extends PlannerTask {
 }
 
 export interface TaskPatch {
+  title?: string;
   percentComplete?: number;
   /** Data de conclusão; null apaga. */
   dueDateTime?: string | null;
@@ -57,11 +58,14 @@ export interface PlannerApi {
   listBuckets(planId: string): Promise<PlannerBucket[]>;
   /** Tarefas do plano, sem descrição (rápido). */
   listTasks(planId: string): Promise<PlannerTask[]>;
-  /** Busca as descrições em lotes; `onProgress` é chamado a cada lote recebido. */
+  /**
+   * Busca as descrições em lotes; `onProgress` é chamado a cada lote recebido.
+   * Devolve as tarefas cuja descrição não pôde ser lida, para avisar em vez de mostrar como vazias.
+   */
   loadDetails(
     taskIds: string[],
     onProgress: (loaded: Map<string, TaskDetails>, done: number, total: number) => void,
-  ): Promise<void>;
+  ): Promise<{ failed: string[] }>;
   getDetails(taskId: string): Promise<TaskDetails>;
   /** Grava a descrição. Lança ConflictError (412) se o etag estiver desatualizado. */
   updateDescription(taskId: string, etag: string, description: string): Promise<TaskDetails>;

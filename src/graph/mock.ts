@@ -14,7 +14,15 @@ import {
   type TaskPatch,
 } from './types';
 
-const STORAGE_KEY = 'planner-sprints-demo-v3';
+/**
+ * Cenários para testar a recuperação (`?demo=1&cenario=...`):
+ * - sem-config: a tarefa de configuração sumiu do plano;
+ * - config-vazia: só existe uma configuração vazia, mas as tarefas têm [sprint:N] (o que aconteceu após a queda de energia);
+ * - corrompida: o JSON da configuração está quebrado;
+ * - duplicada: além da original, há uma configuração vazia criada depois.
+ */
+const SCENARIO = new URLSearchParams(globalThis.location?.search ?? '').get('cenario');
+const STORAGE_KEY = 'planner-sprints-demo-v3' + (SCENARIO ? `-${SCENARIO}` : '');
 const PLAN: PlannerPlan = { id: 'demo-plan', title: 'Equipe de Produto (demo)' };
 
 const USERS: GraphUser[] = [
@@ -195,6 +203,25 @@ function seed(): Store {
     '@odata.etag': etag(),
   });
   store.details[cfgId] = { description: serializeConfig(config), etag: etag() };
+
+  if (SCENARIO === 'sem-config') {
+    store.tasks = store.tasks.filter((t) => t.id !== cfgId);
+    delete store.details[cfgId];
+  } else if (SCENARIO === 'config-vazia') {
+    store.details[cfgId].description = serializeConfig(emptyConfig());
+  } else if (SCENARIO === 'corrompida') {
+    store.details[cfgId].description = serializeConfig(config).slice(0, 120);
+  } else if (SCENARIO === 'duplicada') {
+    const id = 't-config-nova';
+    store.tasks.push({
+      ...store.tasks.find((t) => t.id === cfgId)!,
+      id,
+      bucketId: BUCKETS[1].id,
+      createdDateTime: new Date().toISOString(),
+      '@odata.etag': etag(),
+    });
+    store.details[id] = { description: serializeConfig(emptyConfig()), etag: etag() };
+  }
   return store;
 }
 
@@ -270,6 +297,7 @@ export class MockPlannerApi implements PlannerApi {
       const ids = taskIds.slice(i, i + 5);
       onProgress(new Map(ids.map((id) => [id, { ...this.store.details[id] }])), i + ids.length, taskIds.length);
     }
+    return { failed: [] as string[] };
   }
 
   async getDetails(taskId: string) {
@@ -295,6 +323,7 @@ export class MockPlannerApi implements PlannerApi {
       t.completedDateTime = patch.percentComplete === 100 ? new Date().toISOString() : null;
     }
     if (patch.dueDateTime !== undefined) t.dueDateTime = patch.dueDateTime;
+    if (patch.title !== undefined) t.title = patch.title;
     for (const [id, a] of Object.entries(patch.assignments ?? {})) {
       if (a) t.assignments = { ...t.assignments, [id]: a };
       else t.assignments = Object.fromEntries(Object.entries(t.assignments).filter(([k]) => k !== id));

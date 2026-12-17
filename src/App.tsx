@@ -11,6 +11,7 @@ import { Planning } from './pages/Planning';
 import { ActiveSprint } from './pages/ActiveSprint';
 import { Productivity } from './pages/Productivity';
 import { Team } from './pages/Team';
+import { Recovery } from './pages/Recovery';
 
 const TABS = [
   { id: 'backlog', label: 'Backlog', Page: Backlog },
@@ -21,8 +22,11 @@ const TABS = [
   { id: 'equipe', label: 'Equipe', Page: Team },
 ] as const;
 
+const RECOVERY = 'recuperar';
+
 function useHashTab() {
-  const read = () => TABS.find((t) => `#${t.id}` === location.hash)?.id ?? 'backlog';
+  const read = () =>
+    location.hash === `#${RECOVERY}` ? RECOVERY : (TABS.find((t) => `#${t.id}` === location.hash)?.id ?? 'backlog');
   const [tab, setTab] = useState<string>(read);
   useEffect(() => {
     const on = () => setTab(read());
@@ -33,8 +37,23 @@ function useHashTab() {
 }
 
 export function App() {
-  const { plan, loading, error, clearError, detailsProgress } = useStore();
+  const {
+    plan,
+    loading,
+    error,
+    clearError,
+    detailsProgress,
+    configStatus,
+    duplicateConfigIds,
+    detailsFailed,
+    refresh,
+  } = useStore();
+  const [tab, setTab] = useHashTab();
+  const [dismissed, setDismissed] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   if (!plan) return <PlanPicker />;
+  // Configuração ausente, danificada ou perdida: abre a recuperação em vez de seguir sem sprints.
+  const showRecovery = tab === RECOVERY || (configStatus !== 'ok' && !dismissed);
   return (
     <>
       <Backdrop />
@@ -52,15 +71,77 @@ export function App() {
         {detailsProgress && (
           <div className="banner" role="status">
             <span className="grow">
-              Carregando estimativas… {detailsProgress.done} de {detailsProgress.total} tarefas. Pontos e sprints aparecem
-              conforme chegam.
+              Carregando estimativas… {detailsProgress.done} de {detailsProgress.total} tarefas. Pontos e sprints
+              aparecem conforme chegam.
             </span>
             <span className="progress" aria-hidden>
               <span style={{ width: `${(detailsProgress.done / detailsProgress.total) * 100}%` }} />
             </span>
           </div>
         )}
-        {loading ? <div className="card empty-state">Carregando tarefas do Planner…</div> : <CurrentTab />}
+        {notice && (
+          <div className="banner" role="status">
+            <span className="grow status-ok">✓ {notice}</span>
+            <button className="small" onClick={() => setNotice(null)}>
+              Fechar
+            </button>
+          </div>
+        )}
+        {!loading && !showRecovery && configStatus !== 'ok' && (
+          <div className="error" role="alert">
+            <span className="grow">
+              {configStatus === 'suspicious'
+                ? 'As sprints deste plano parecem ter se perdido: a configuração está vazia, mas as tarefas têm sprint.'
+                : 'A configuração das sprints não foi carregada; criar ou mudar sprints está bloqueado.'}
+            </span>
+            <button className="small" onClick={() => setTab(RECOVERY)}>
+              Recuperar
+            </button>
+          </div>
+        )}
+        {!loading && duplicateConfigIds.length > 0 && configStatus === 'ok' && !showRecovery && (
+          <div className="banner" role="status">
+            <span className="grow">
+              Este plano tem {duplicateConfigIds.length + 1} tarefas de configuração. Estou usando a mais completa.
+            </span>
+            <button className="small" onClick={() => setTab(RECOVERY)}>
+              Resolver
+            </button>
+          </div>
+        )}
+        {!loading && detailsFailed > 0 && !detailsProgress && (
+          <div className="error" role="alert">
+            <span className="grow">
+              {detailsFailed} tarefa(s) não carregaram pontos e sprint: o Planner não respondeu. Elas aparecem sem
+              estimativa até você atualizar.
+            </span>
+            <button className="small" onClick={refresh}>
+              ↻ Atualizar
+            </button>
+          </div>
+        )}
+        {loading && showRecovery && (
+          <div className="banner" role="status">
+            Recarregando o plano…
+          </div>
+        )}
+        {loading && !showRecovery ? (
+          <div className="card empty-state">Carregando tarefas do Planner…</div>
+        ) : showRecovery ? (
+          <Recovery
+            onDismiss={() => {
+              setDismissed(true);
+              if (tab === RECOVERY) setTab('backlog');
+            }}
+            onDone={(message) => {
+              setNotice(message);
+              setDismissed(false);
+              setTab('planejamento');
+            }}
+          />
+        ) : (
+          <CurrentTab />
+        )}
       </main>
     </>
   );
@@ -91,7 +172,7 @@ export function EntryArt() {
 
 function CurrentTab() {
   const [tab] = useHashTab();
-  const { Page } = TABS.find((t) => t.id === tab)!;
+  const { Page } = TABS.find((t) => t.id === tab) ?? TABS[0];
   return <Page />;
 }
 
@@ -179,7 +260,11 @@ function PlanPicker() {
         const found = p.find((x) => x.id === remembered);
         if (found) openPlan(found);
         else if (p.length === 1 && !remembered) openPlan(p[0]);
-        else if (remembered) api.getPlan(remembered).then(openPlan).catch(() => undefined);
+        else if (remembered)
+          api
+            .getPlan(remembered)
+            .then(openPlan)
+            .catch(() => undefined);
       })
       .catch((e) => alive && (setPlans([]), setMsg(String(e.message ?? e))));
     return () => {
@@ -208,7 +293,12 @@ function PlanPicker() {
         ) : (
           <div className="task-list">
             {plans.map((p) => (
-              <button key={p.id} className="task-item clickable" style={{ textAlign: 'left' }} onClick={() => openPlan(p)}>
+              <button
+                key={p.id}
+                className="task-item clickable"
+                style={{ textAlign: 'left' }}
+                onClick={() => openPlan(p)}
+              >
                 <span className="title">{p.title}</span>
                 <span className="faint">Abrir →</span>
               </button>

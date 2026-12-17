@@ -71,8 +71,12 @@ const PARALLEL_BATCHES = 3;
  * Itens que voltam 429/503 são repetidos depois do Retry-After pedido pelo servidor.
  * `onChunk` recebe os resultados de cada lote assim que chegam.
  */
-async function batchGet(urls: string[], onChunk?: (results: Map<string, unknown>) => void): Promise<Map<string, unknown>> {
+async function batchGet(
+  urls: string[],
+  onChunk?: (results: Map<string, unknown>) => void,
+): Promise<{ results: Map<string, unknown>; failed: string[] }> {
   const results = new Map<string, unknown>();
+  const failed: string[] = [];
   let pending = urls.map((url, i) => ({ id: String(i), url }));
   for (let attempt = 0; pending.length && attempt < 6; attempt++) {
     const retry: typeof pending = [];
@@ -95,6 +99,8 @@ async function batchGet(urls: string[], onChunk?: (results: Map<string, unknown>
         } else if (r.status < 300) {
           got.set(req.url, r.body);
           results.set(req.url, r.body);
+        } else {
+          failed.push(req.url);
         }
       }
       if (got.size) onChunk?.(got);
@@ -111,7 +117,8 @@ async function batchGet(urls: string[], onChunk?: (results: Map<string, unknown>
     pending = retry;
     if (pending.length) await sleep(Math.min(wait, 30) * 1000);
   }
-  return results;
+  // O que ainda ficou pendente depois de todas as tentativas também conta como falha.
+  return { results, failed: [...failed, ...pending.map((p) => p.url)] };
 }
 
 function toDetails(body: { description?: string; '@odata.etag': string }): TaskDetails {
@@ -145,11 +152,11 @@ export class GraphPlannerApi implements PlannerApi {
   async loadDetails(
     taskIds: string[],
     onProgress: (loaded: Map<string, TaskDetails>, done: number, total: number) => void,
-  ): Promise<void> {
+  ): Promise<{ failed: string[] }> {
     const url = (id: string) => `/planner/tasks/${id}/details`;
     const idByUrl = new Map(taskIds.map((id) => [url(id), id]));
     let done = 0;
-    await batchGet([...idByUrl.keys()], (chunk) => {
+    const { failed } = await batchGet([...idByUrl.keys()], (chunk) => {
       const loaded = new Map<string, TaskDetails>();
       for (const [u, body] of chunk) {
         loaded.set(idByUrl.get(u)!, toDetails(body as { description?: string; '@odata.etag': string }));
@@ -157,6 +164,7 @@ export class GraphPlannerApi implements PlannerApi {
       done += loaded.size;
       onProgress(loaded, done, taskIds.length);
     });
+    return { failed: failed.map((u) => idByUrl.get(u)!).filter(Boolean) };
   }
 
   async getDetails(taskId: string): Promise<TaskDetails> {
@@ -193,7 +201,7 @@ export class GraphPlannerApi implements PlannerApi {
     const missing = ids.filter((id) => !this.userCache.has(id));
     if (missing.length) {
       const urls = missing.map((id) => `/users/${id}?$select=id,displayName`);
-      const found = await batchGet(urls);
+      const { results: found } = await batchGet(urls);
       missing.forEach((id, i) => {
         const u = found.get(urls[i]) as GraphUser | undefined;
         this.userCache.set(id, u ?? { id, displayName: 'Usuário desconhecido' });

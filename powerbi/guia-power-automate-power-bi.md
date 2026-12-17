@@ -8,7 +8,7 @@ Planner ────────┤                                             
 
 - O **Power Automate** usa o conector do Planner com a sua conta. Não precisa de nenhuma permissão nova da DTI.
 - **Dois fluxos**, para atualizar com frequência gastando pouco:
-  - **Situação** (a cada 30 min): status, bucket, responsáveis, datas, rótulos e prioridade de todas as tarefas abertas e das concluídas nos últimos 30 dias. Lista tudo de uma vez, sem buscar tarefa por tarefa: ~7 ações por execução.
+  - **Situação** (a cada 30 min): status, bucket, responsáveis, datas, rótulos e prioridade de todas as tarefas abertas e das concluídas nos últimos 30 dias, mais uma **cópia da configuração das sprints** do CID Scrum. Lista tudo de uma vez, sem buscar tarefa por tarefa: ~12 ações por execução.
   - **Pontos** (de hora em hora): a descrição (onde ficam `[pts:N]` e `[sprint:N]`) só das tarefas **abertas** e das **concluídas nos últimos 14 dias**, mais a configuração do CID Scrum. Como as tarefas ficam em média 10 dias na fila, isso é bem menos que o plano inteiro.
 - O histórico das sprints encerradas (comprometido, entregue, pontos por pessoa) já fica gravado na configuração do CID Scrum. Por isso os pontos das tarefas antigas não precisam ser lidos de novo.
 - O **Power BI** lê os dois arquivos e monta as tabelas: tarefas, pessoas, sprints e rótulos.
@@ -52,8 +52,13 @@ Na etapa **Recorrência** (*Recurrence*), abra as opções avançadas (*Show adv
 | 2 | **Planner → Listar buckets** (*List buckets*) | `Buckets` | O mesmo grupo e o mesmo plano. |
 | 3 | **Grupos do Office 365 → Listar membros do grupo** (*Office 365 Groups → List group members*) | `Membros` | O mesmo grupo (*Group Id*). |
 | 4 | **Operação de Dados → Filtrar matriz** (*Data Operation → Filter array*) | `Relevantes` | **De** (*From*): expressão `body('Tarefas')?['value']`. Na condição: lado esquerdo é a **expressão "Relevantes"** abaixo; operador **é igual a** (*is equal to*); lado direito é a expressão `true`. |
-| 5 | **Operação de Dados → Compor** (*Data Operation → Compose*) | `Montar` | **Entradas** (*Inputs*): **expressão "Montar"** abaixo |
-| 6 | **SharePoint → Criar arquivo** (*Create file*) | `Salvar` | **Endereço do site** (*Site Address*): o site da equipe. **Caminho da pasta** (*Folder Path*): `CID Scrum` (escolha pelo ícone de pasta). **Nome do arquivo** (*File Name*): `situacao.json`. **Conteúdo do arquivo** (*File Content*): expressão `string(outputs('Montar'))` |
+| 5 | **Operação de Dados → Filtrar matriz** (*Data Operation → Filter array*) | `ConfigTarefa` | **De** (*From*): expressão `body('Tarefas')?['value']`. Condição: lado esquerdo é a expressão `contains(item()?['title'], 'Config Sprints (não apague)')`; operador **é igual a** (*is equal to*); lado direito é a expressão `true`. |
+| 6 | **Variáveis → Inicializar variável** (*Variables → Initialize variable*) | (pode manter) | **Nome** (*Name*): `config`. **Tipo** (*Type*): Cadeia de caracteres (*String*). **Valor** (*Value*): deixe vazio. |
+| 7 | **Controle → Aplicar a cada** (*Control → Apply to each*; no designer novo: **Para cada** / *For each*) | `ParaCadaConfig` | **Selecionar uma saída das etapas anteriores** (*Select an output from previous steps*): expressão `body('ConfigTarefa')` |
+| 7a | *(dentro do 7)* **Planner → Obter detalhes da tarefa** (*Get task details*) | `DetalhesConfig` | **ID da tarefa** (*Task Id*): expressão `items('ParaCadaConfig')?['id']` |
+| 7b | *(dentro do 7)* **Variáveis → Definir variável** (*Set variable*) | (pode manter) | **Nome** (*Name*): `config`. **Valor** (*Value*): expressão `body('DetalhesConfig')?['description']` |
+| 8 | **Operação de Dados → Compor** (*Data Operation → Compose*), fora do "Aplicar a cada" | `Montar` | **Entradas** (*Inputs*): **expressão "Montar"** abaixo |
+| 9 | **SharePoint → Criar arquivo** (*Create file*) | `Salvar` | **Endereço do site** (*Site Address*): o site da equipe. **Caminho da pasta** (*Folder Path*): `CID Scrum` (escolha pelo ícone de pasta). **Nome do arquivo** (*File Name*): `situacao.json`. **Conteúdo do arquivo** (*File Content*): expressão `string(outputs('Montar'))` |
 
 **Expressão "Relevantes"** (tarefas abertas, concluídas nos últimos 30 dias e a configuração do CID Scrum):
 ```
@@ -64,8 +69,10 @@ or(less(item()?['percentComplete'], 100), greaterOrEquals(coalesce(item()?['comp
 
 **Expressão "Montar":**
 ```
-addProperty(addProperty(addProperty(addProperty(json('{}'), 'geradoEm', utcNow()), 'buckets', body('Buckets')?['value']), 'membros', body('Membros')?['value']), 'tarefas', body('Relevantes'))
+addProperty(addProperty(addProperty(addProperty(addProperty(json('{}'), 'geradoEm', utcNow()), 'buckets', body('Buckets')?['value']), 'membros', body('Membros')?['value']), 'tarefas', body('Relevantes')), 'config', variables('config'))
 ```
+
+> **Cópia de segurança das sprints.** As etapas 5 a 7 guardam no `situacao.json` o texto da tarefa "⚙ Config Sprints", com todas as sprints, capacidades e resultados. Como o SharePoint mantém o **histórico de versões** do arquivo, há uma cópia a cada 30 minutos. Se as sprints sumirem do app, baixe uma versão de antes do problema (**…** → **Histórico de versões** / *Version history*) e importe no CID Scrum, em **Equipe → Recuperar configuração → Importar um backup**. Confira se a biblioteca de documentos está com o controle de versão ligado; ele vem ligado por padrão.
 
 Salve (**Salvar** / *Save*).
 
@@ -105,12 +112,12 @@ Salve (**Salvar** / *Save*).
 > **Por que 14 dias?** A sprint dura 2 semanas. As concluídas na sprint atual precisam dos pontos para o "entregue" e o burndown; as de sprints encerradas já estão resumidas na configuração do CID Scrum.
 
 ### Quantas ações isso gasta
-O plano do Microsoft 365 tem um limite de ações do Power Automate por dia, por pessoa: algo em torno de **6.000**. O fluxo "Situação" gasta ~7 ações por execução, ~180 por dia. O fluxo "Pontos" gasta **2 ações por tarefa** (N = abertas + concluídas nos últimos 14 dias):
+O plano do Microsoft 365 tem um limite de ações do Power Automate por dia, por pessoa: algo em torno de **6.000**. O fluxo "Situação" gasta ~12 ações por execução, ~310 por dia. O fluxo "Pontos" gasta **2 ações por tarefa** (N = abertas + concluídas nos últimos 14 dias):
 
 | N | Ações por dia (os dois fluxos) | Frequência do "Pontos" |
 |---|---|---|
-| até ~60 | até ~1.800 | de hora em hora (como acima) |
-| ~150 | ~4.100 | de hora em hora |
+| até ~60 | até ~2.000 | de hora em hora (como acima) |
+| ~150 | ~4.300 | de hora em hora |
 | acima de ~200 | passaria do limite | a cada 2 horas: **Nestas horas** `7, 9, 11, 13, 15, 17, 19` |
 
 **Para saber o seu N:** depois de um teste, abra a execução do fluxo "Pontos" e veja quantas repetições o "Aplicar a cada" (*Apply to each*) fez.
