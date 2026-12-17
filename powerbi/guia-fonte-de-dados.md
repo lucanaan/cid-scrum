@@ -1,6 +1,6 @@
 # Fonte de dados do CID Scrum (Power Automate)
 
-Este guia monta, do zero, os dois fluxos que levam as tarefas do Planner para arquivos no SharePoint. Esses arquivos alimentam os relatórios do Power BI: o **relatório dos demandantes** e o **Power BI interno** da equipe ([guia](guia-power-automate-power-bi.md)).
+Este guia monta, do zero, os dois fluxos que levam as tarefas do Planner para arquivos no SharePoint. **Para montar clicando passo a passo, use o [passo a passo dos fluxos](passo-a-passo-fluxos.md);** este guia explica o porquê de cada parte. Esses arquivos alimentam os relatórios do Power BI: o **relatório dos demandantes** e o **Power BI interno** da equipe ([guia](guia-power-automate-power-bi.md)).
 
 ```
                 ┌─ fluxo "Situação" (a cada 30 min) ─▶ situacao.json   ─┐
