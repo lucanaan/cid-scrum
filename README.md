@@ -48,7 +48,10 @@ O build usa caminhos relativos, então o mesmo código funciona em qualquer ende
 
 ## Power BI
 
-Para analisar as tarefas no Power BI, dois fluxos do Power Automate exportam o plano para o SharePoint (situação a cada 30 min, pontos de hora em hora), sem precisar de permissão nova da DTI. Passo a passo e consultas em [`powerbi/guia-power-automate-power-bi.md`](powerbi/guia-power-automate-power-bi.md).
+Dois fluxos do Power Automate exportam o plano para o SharePoint (situação a cada 30 min, anotações de hora em hora), sem precisar de permissão nova da DTI:
+
+- **Fonte de dados (os dois fluxos):** [`powerbi/guia-fonte-de-dados.md`](powerbi/guia-fonte-de-dados.md)
+- **Power BI interno da equipe:** [`powerbi/guia-power-automate-power-bi.md`](powerbi/guia-power-automate-power-bi.md)
 
 ## Desenvolvimento
 
