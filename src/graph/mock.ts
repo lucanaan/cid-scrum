@@ -33,6 +33,14 @@ const USERS: GraphUser[] = [
   { id: 'u-eva', displayName: 'Eva Martins' },
 ];
 
+/** Rótulos do plano de exemplo: áreas que pedem demandas e um tipo de trabalho. */
+const LABELS: Record<string, string> = {
+  category5: 'GEINF',
+  category14: 'CFIIOPP',
+  category20: 'Presidência',
+  category23: 'MANUT Soluções',
+};
+
 const BUCKETS: PlannerBucket[] = [
   { id: 'b-backlog', name: 'Backlog', orderHint: '1' },
   { id: 'b-melhorias', name: 'Melhorias', orderHint: '2' },
@@ -137,6 +145,12 @@ function seed(): Store {
       dueDateTime: sprint && sprint.id >= 3 ? new Date(sprint.end + 'T12:00:00').toISOString() : null,
       orderHint: String(i),
       assignments: assignee ? { [assignee]: {} } : {},
+      // Uma área demandante por demanda; algumas também são manutenção.
+      // Escolha fixa pelo índice, para não mudar a sequência aleatória do resto do exemplo.
+      appliedCategories: {
+        [['category5', 'category14', 'category20'][i % 3]]: true,
+        ...(i % 4 === 0 ? { category23: true } : {}),
+      },
       '@odata.etag': etag(),
     });
     store.details[id] = {
@@ -276,6 +290,11 @@ export class MockPlannerApi implements PlannerApi {
     await delay();
     if (planId !== PLAN.id) throw new Error('Plano não encontrado');
     return PLAN;
+  }
+
+  async getPlanDetails() {
+    await delay();
+    return { categoryDescriptions: { ...LABELS } };
   }
 
   async listBuckets() {

@@ -115,12 +115,127 @@ export function Team() {
           </button>
         </div>
       </section>
+      <PlanLabels />
       <ConfigSafety />
     </>
   );
 }
 
 /** Exportar a configuração (cópia guardada fora do Planner) e abrir a recuperação. */
+/** Cores dos rótulos do Planner, na ordem category1..category25 (aproximadas, só para reconhecer). */
+const LABEL_COLORS = [
+  '#f3b3d1',
+  '#f1a1a1',
+  '#f8e08e',
+  '#b6dfa1',
+  '#a8cdf0',
+  '#cdb4e6',
+  '#d9a77a',
+  '#d6ec8f',
+  '#99e0e5',
+  '#c8c6c4',
+  '#dfe3e6',
+  '#c4a58a',
+  '#e3889d',
+  '#f7b26f',
+  '#fbc9a8',
+  '#f5c75b',
+  '#c5e5b4',
+  '#7fb77e',
+  '#7dc8c1',
+  '#b4d7f2',
+  '#7ea2d6',
+  '#c9c2ea',
+  '#b07aa1',
+  '#e1dfdd',
+  '#a19f9d',
+];
+
+/** Rótulos do plano (nomes vindos do Planner) e quais indicam a área demandante, para os relatórios. */
+function PlanLabels() {
+  const { config, updateConfig } = useStore();
+  const [busy, setBusy] = useState<string | null>(null);
+  // Mostra a marcação na hora, enquanto a gravação no Planner termina.
+  const [pending, setPending] = useState<Record<string, boolean>>({});
+  const labels = Object.entries(config.labels ?? {});
+  const areas = new Set(config.areaLabels ?? []);
+  const isArea = (code: string) => pending[code] ?? areas.has(code);
+
+  const toggle = async (code: string) => {
+    setBusy(code);
+    setPending((p) => ({ ...p, [code]: !isArea(code) }));
+    try {
+      await updateConfig((c) => {
+        const set = new Set(c.areaLabels ?? []);
+        if (set.has(code)) set.delete(code);
+        else set.add(code);
+        return { ...c, areaLabels: [...set].sort() };
+      });
+    } catch {
+      // O erro já aparece na faixa vermelha do app.
+    } finally {
+      setBusy(null);
+      setPending((p) => {
+        const next = { ...p };
+        delete next[code];
+        return next;
+      });
+    }
+  };
+
+  return (
+    <section className="card stack">
+      <h2>Rótulos do plano</h2>
+      <p className="muted" style={{ margin: 0 }}>
+        Os nomes vêm do Planner. Marque os rótulos que indicam a <strong>área demandante</strong>: o relatório dos
+        demandantes usa essa marcação para filtrar as demandas por área.
+      </p>
+      {labels.length === 0 ? (
+        <p className="faint" style={{ margin: 0 }}>
+          Nenhum rótulo com nome neste plano. Dê nome aos rótulos no Planner e clique em ↻ Atualizar.
+        </p>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Rótulo</th>
+                <th>Área demandante</th>
+              </tr>
+            </thead>
+            <tbody>
+              {labels.map(([code, name]) => (
+                <tr key={code}>
+                  <td>
+                    <span
+                      className="chip"
+                      style={{
+                        background: LABEL_COLORS[Number(code.replace(/\D/g, '')) - 1] ?? 'var(--surface-2)',
+                        color: '#1b1b1b',
+                      }}
+                    >
+                      {name}
+                    </span>
+                  </td>
+                  <td>
+                    <input
+                      type="checkbox"
+                      checked={isArea(code)}
+                      disabled={busy !== null}
+                      onChange={() => toggle(code)}
+                      aria-label={`${name} é área demandante`}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function ConfigSafety() {
   const { config, plan } = useStore();
   const exportConfig = () => {

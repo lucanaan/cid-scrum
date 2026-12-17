@@ -48,6 +48,10 @@ export interface AppConfig {
   members: Record<string, MemberConfig>;
   defaultCapacity: number;
   pokerTaskId?: string;
+  /** Nomes dos rótulos do plano (category14 → "CFIIOPP"), copiados do Planner para os relatórios. */
+  labels?: Record<string, string>;
+  /** Rótulos que indicam a área demandante (marcados na aba Equipe). */
+  areaLabels?: string[];
 }
 
 export function emptyConfig(): AppConfig {
@@ -132,4 +136,18 @@ export function memberConfig(config: AppConfig, userId: string): MemberConfig {
 
 export function nextSprintId(config: AppConfig): number {
   return config.sprints.reduce((max, s) => Math.max(max, s.id), 0) + 1;
+}
+
+/** Só os rótulos que têm nome, sem espaços nas pontas, em ordem (category1, category2…). */
+export function labelNames(categoryDescriptions: Record<string, string | null | undefined>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(categoryDescriptions)
+      .map(([code, name]) => [code, (name ?? '').trim()] as const)
+      .filter(([, name]) => name)
+      .sort(([a], [b]) => Number(a.replace(/\D/g, '')) - Number(b.replace(/\D/g, ''))),
+  );
+}
+
+export function sameLabels(a: Record<string, string> | undefined, b: Record<string, string> | undefined): boolean {
+  return JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
 }

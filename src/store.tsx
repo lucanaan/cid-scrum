@@ -14,6 +14,8 @@ import {
   CONFIG_TASK_TITLE,
   configKind,
   emptyConfig,
+  labelNames,
+  sameLabels,
   parseConfig,
   readConfig,
   richness,
@@ -240,6 +242,29 @@ export function StoreProvider({ api, me, children }: { api: PlannerApi; me: Grap
           loading: false,
           error: null,
         });
+
+        // Copia os nomes dos rótulos do plano para a configuração, que os relatórios do Power BI leem.
+        // Só grava quando mudaram, e uma falha aqui nunca atrapalha o app.
+        if (configStatus === 'ok' && configTaskId) {
+          const id = configTaskId;
+          api
+            .getPlanDetails(plan.id)
+            .then(async (d) => {
+              const names = labelNames(d.categoryDescriptions);
+              if (sameLabels(names, config.labels)) return;
+              const saved = await withRetry(async () => {
+                const cur = await api.getDetails(id);
+                const read = readConfig(cur.description);
+                if (read.status !== 'ok') return null;
+                if (sameLabels(names, read.config.labels)) return read.config;
+                const next = { ...read.config, labels: names };
+                await api.updateDescription(id, cur.etag, serializeConfig(next));
+                return next;
+              });
+              if (saved && current()) setState((s) => ({ ...s, config: saved }));
+            })
+            .catch(() => undefined);
+        }
 
         const ids = new Set<string>(Object.keys(config.members));
         tasks.forEach((t) => t.assignees.forEach((a) => ids.add(a)));

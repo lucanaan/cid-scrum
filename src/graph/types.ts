@@ -27,9 +27,10 @@ export interface PlannerTask {
   dueDateTime: string | null;
   orderHint: string;
   assignments: Record<string, unknown>;
+  /** Rótulos aplicados: { category14: true }. */
+  appliedCategories?: Record<string, boolean>;
   '@odata.etag': string;
 }
-
 
 export interface TaskDetails {
   description: string;
@@ -55,6 +56,8 @@ export interface PlannerApi {
   me(): Promise<GraphUser>;
   listPlans(): Promise<PlannerPlan[]>;
   getPlan(planId: string): Promise<PlannerPlan>;
+  /** Nomes dos 25 rótulos do plano (category1..category25); rótulos sem nome vêm vazios. */
+  getPlanDetails(planId: string): Promise<{ categoryDescriptions: Record<string, string | null> }>;
   listBuckets(planId: string): Promise<PlannerBucket[]>;
   /** Tarefas do plano, sem descrição (rápido). */
   listTasks(planId: string): Promise<PlannerTask[]>;

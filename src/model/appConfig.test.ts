@@ -42,3 +42,15 @@ describe('cópia de segurança', () => {
     expect(readConfig(text).status).toBe('ok');
   });
 });
+
+describe('rótulos do plano', () => {
+  it('guarda só os rótulos com nome, em ordem', async () => {
+    const { labelNames, sameLabels } = await import('./appConfig');
+    const names = labelNames({ category14: ' CFIIOPP ', category2: '', category5: 'GEINF', category23: null });
+    expect(names).toEqual({ category5: 'GEINF', category14: 'CFIIOPP' });
+    expect(Object.keys(names)).toEqual(['category5', 'category14']);
+    expect(sameLabels(names, { category5: 'GEINF', category14: 'CFIIOPP' })).toBe(true);
+    expect(sameLabels(names, undefined)).toBe(false);
+    expect(sameLabels({}, undefined)).toBe(true);
+  });
+});

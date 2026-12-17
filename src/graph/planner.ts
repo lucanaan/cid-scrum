@@ -141,6 +141,13 @@ export class GraphPlannerApi implements PlannerApi {
     return getJson(`/planner/plans/${encodeURIComponent(planId)}?$select=id,title`);
   }
 
+  async getPlanDetails(planId: string): Promise<{ categoryDescriptions: Record<string, string | null> }> {
+    const body = await getJson<{ categoryDescriptions?: Record<string, string | null> }>(
+      `/planner/plans/${encodeURIComponent(planId)}/details`,
+    );
+    return { categoryDescriptions: body.categoryDescriptions ?? {} };
+  }
+
   listBuckets(planId: string): Promise<PlannerBucket[]> {
     return getAll(`/planner/plans/${encodeURIComponent(planId)}/buckets`);
   }
