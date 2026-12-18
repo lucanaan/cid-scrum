@@ -17,9 +17,16 @@ No SharePoint, selecione o `situacao.json` → **ⓘ Detalhes** (*Details*) → 
 Exemplo: `https://tenant.sharepoint.com/sites/CID/Shared%20Documents/CID%20Scrum/`
 
 ### A2. Criar as consultas
-No **Power BI Desktop**: **Página Inicial → Obter dados → Consulta nula** (*Home → Get data → Blank query*). Na consulta nova, **Editor Avançado** (*Advanced Editor*) → apague tudo → cole o código → **Concluído** (*Done*) → renomeie a consulta (painel da direita, **Nome** / *Name*) **exatamente** como no título.
+1. Abra o Power BI Desktop → **Relatório em branco** (*Blank report*).
+2. **Página Inicial → Obter dados → Consulta nula** (*Home → Get data → Blank query*). Abre o **Editor do Power Query** (*Power Query Editor*) com uma consulta nova, `Consulta1`.
+3. **Página Inicial → Editor Avançado** (*Home → Advanced Editor*) → apague tudo → cole o código da consulta → **Concluído** (*Done*).
+4. Renomeie a consulta **exatamente** como no título: no painel **Consultas** (*Queries*), à esquerda, clique duas vezes no nome e digite.
+5. Para a próxima, ainda no Editor do Power Query: **Página Inicial → Nova Fonte → Consulta Nula** (*Home → New Source → Blank Query*). Repita os passos 3 e 4.
 
-Repita para cada consulta abaixo, **na ordem**. Na primeira, o Power BI pede credenciais: escolha **Conta organizacional → Entrar** (*Organizational account → Sign in*) com a conta do TCE e **Conectar** (*Connect*).
+Faça as consultas **na ordem** abaixo.
+- **`Fonte`:** troque o endereço na linha `Pasta` pelo do passo A1. Aparece uma faixa amarela pedindo credenciais: **Editar Credenciais** (*Edit Credentials*) → **Conta organizacional → Entrar** (*Organizational account → Sign in*) com a conta do TCE → **Conectar** (*Connect*).
+- **`fnTag` e `fnData`:** são funções, por isso aparece uma tela com o botão **Invocar** (*Invoke*). Não clique, só renomeie.
+- **`Config`:** aparece como uma lista de campos, não como tabela. É assim mesmo.
 
 #### `Fonte`
 ```powerquery

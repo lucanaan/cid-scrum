@@ -41,14 +41,21 @@ O demandante vê só as duas primeiras linhas. O **título** do cartão sempre a
 ## Parte A — Consultas
 
 ### A1. Arquivo novo e endereço da pasta
-Crie um **arquivo novo** no Power BI Desktop. Não use o arquivo do relatório interno: este relatório vai para outro workspace.
+Este relatório é um **arquivo novo**, separado do relatório interno, porque vai para outro workspace.
 
 O endereço da pasta é o mesmo do relatório interno. Para pegar de novo: no SharePoint, selecione o `situacao.json` → **ⓘ Detalhes** (*Details*) → em **Caminho** (*Path*), clique em copiar. **Apague o nome do arquivo do final, mantendo a última barra `/`.** Troque cada espaço por `%20`.
 
 ### A2. Criar as consultas
-**Página Inicial → Obter dados → Consulta nula** (*Home → Get data → Blank query*). Na consulta nova, **Editor Avançado** (*Advanced Editor*) → apague tudo → cole o código → **Concluído** (*Done*) → renomeie a consulta (painel da direita, **Nome** / *Name*) **exatamente** como no título.
+1. Abra o Power BI Desktop → **Relatório em branco** (*Blank report*).
+2. **Página Inicial → Obter dados → Consulta nula** (*Home → Get data → Blank query*). Abre o **Editor do Power Query** (*Power Query Editor*) com uma consulta nova, `Consulta1`.
+3. **Página Inicial → Editor Avançado** (*Home → Advanced Editor*) → apague tudo → cole o código da consulta → **Concluído** (*Done*).
+4. Renomeie a consulta **exatamente** como no título: no painel **Consultas** (*Queries*), à esquerda, clique duas vezes no nome e digite.
+5. Para a próxima, ainda no Editor do Power Query: **Página Inicial → Nova Fonte → Consulta Nula** (*Home → New Source → Blank Query*). Repita os passos 3 e 4.
 
-Repita para cada consulta abaixo, **na ordem**. Na primeira, o Power BI pede credenciais: **Conta organizacional → Entrar** (*Organizational account → Sign in*) com a conta do TCE e **Conectar** (*Connect*).
+Faça as consultas **na ordem** abaixo: `Fonte`, `fnData`, `Config`, `Pessoas`, `Demandas` e `Atualizacao`.
+- **`Fonte`:** troque o endereço na linha `Pasta` pelo do passo A1. Aparece uma faixa amarela pedindo credenciais: **Editar Credenciais** (*Edit Credentials*) → **Conta organizacional → Entrar** (*Organizational account → Sign in*) com a conta do TCE → **Conectar** (*Connect*).
+- **`fnData`:** é uma função, por isso aparece uma tela com o botão **Invocar** (*Invoke*). Não clique, só renomeie.
+- **`Config` e `Pessoas`:** aparecem como uma lista de campos, não como tabela. É assim mesmo.
 
 > Já montou o relatório interno? No Power Query de lá, selecione `Fonte`, `fnData` e `Config` (Ctrl + clique) → **Ctrl+C**, e aqui, **Ctrl+V**. Depois é só criar `Pessoas`, `Demandas` e `Atualizacao`.
 
