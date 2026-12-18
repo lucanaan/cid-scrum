@@ -5,25 +5,25 @@
       "id": "IHa-2o76umfXfKm-r5kJP1VrT_1F",
       "name": "A Fazer",
       "planId": "pTyGJMuHbEL31IeL2HPcHyGcFRl1",
-      "orderHint": "0"
+      "orderHint": "3"
     },
     {
       "id": "Jors-6ILi8IHn5kxsC7tVO-HbkQf",
       "name": "Em Desenvolvimento",
       "planId": "pTyGJMuHbEL31IeL2HPcHyGcFRl1",
-      "orderHint": "1"
+      "orderHint": "2"
     },
     {
       "id": "yy-KV5zjR3j1twdTKWTddB_XhkAS",
       "name": "Em Homologação",
       "planId": "pTyGJMuHbEL31IeL2HPcHyGcFRl1",
-      "orderHint": "2"
+      "orderHint": "1"
     },
     {
       "id": "1voQG6yyzyN9zHYIa4UOrGNATMuD",
       "name": "Concluído",
       "planId": "pTyGJMuHbEL31IeL2HPcHyGcFRl1",
-      "orderHint": "3"
+      "orderHint": "0"
     }
   ],
   "membros": [
@@ -52,7 +52,7 @@
     {
       "planId": "pTyGJMuHbEL31IeL2HPcHyGcFRl1",
       "bucketId": "yy-KV5zjR3j1twdTKWTddB_XhkAS",
-      "title": "CID261022_041856 Criação de filtro \"Situação do Oficiamento\"",
+      "title": "CID261021_093000 Novo filtro por situação no painel de exemplo",
       "orderHint": "0",
       "percentComplete": 50,
       "priority": 5,

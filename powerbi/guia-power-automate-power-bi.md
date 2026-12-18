@@ -1,6 +1,6 @@
 # CID Scrum no Power BI interno da equipe
 
-Relatório da equipe: pontos, sprints, velocidade, entregas por pessoa e rótulos. Para o relatório dos demandantes, veja o guia próprio (em preparação).
+Relatório da equipe: pontos, sprints, velocidade, entregas por pessoa e rótulos. Para o relatório dos demandantes, veja o [guia do relatório dos demandantes](guia-relatorio-demandantes.md).
 
 ## Antes de começar
 Monte a **fonte de dados** seguindo o [guia da fonte de dados](guia-fonte-de-dados.md). São os dois fluxos do Power Automate, que geram `situacao.json` e `descricoes.json` na pasta `CID Scrum` do SharePoint. Este guia lê esses dois arquivos.

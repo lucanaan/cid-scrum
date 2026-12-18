@@ -52,6 +52,7 @@ Dois fluxos do Power Automate exportam o plano para o SharePoint (situação a c
 
 - **Fonte de dados (os dois fluxos):** [`powerbi/guia-fonte-de-dados.md`](powerbi/guia-fonte-de-dados.md)
 - **Power BI interno da equipe:** [`powerbi/guia-power-automate-power-bi.md`](powerbi/guia-power-automate-power-bi.md)
+- **Relatório dos demandantes (App "Demandas da CID"):** [`powerbi/guia-relatorio-demandantes.md`](powerbi/guia-relatorio-demandantes.md), com o tema [`powerbi/tema-cid.json`](powerbi/tema-cid.json)
 
 ## Desenvolvimento
 
