@@ -40,10 +40,10 @@ O demandante vê só as duas primeiras linhas. O **título** do cartão sempre a
 
 ## Parte A — Consultas
 
-### A1. Arquivo novo e endereço da pasta
-Este relatório é um **arquivo novo**, separado do relatório interno, porque vai para outro workspace.
+### A1. Endereço da pasta
+É a pasta `CID Scrum` do SharePoint, onde os fluxos gravam os arquivos. No SharePoint, selecione o `situacao.json` → **ⓘ Detalhes** (*Details*) → em **Caminho** (*Path*), clique em copiar. **Apague o nome do arquivo do final, mantendo a última barra `/`.** Troque cada espaço por `%20`.
 
-O endereço da pasta é o mesmo do relatório interno. Para pegar de novo: no SharePoint, selecione o `situacao.json` → **ⓘ Detalhes** (*Details*) → em **Caminho** (*Path*), clique em copiar. **Apague o nome do arquivo do final, mantendo a última barra `/`.** Troque cada espaço por `%20`.
+Exemplo: `https://tenant.sharepoint.com/sites/CID/Shared%20Documents/CID%20Scrum/`
 
 ### A2. Criar as consultas
 1. Abra o Power BI Desktop → **Relatório em branco** (*Blank report*).
@@ -57,10 +57,8 @@ Faça as consultas **na ordem** abaixo: `Fonte`, `fnData`, `Config`, `Pessoas`, 
 - **`fnData`:** é uma função, por isso aparece uma tela com o botão **Invocar** (*Invoke*). Não clique, só renomeie.
 - **`Config` e `Pessoas`:** aparecem como uma lista de campos, não como tabela. É assim mesmo.
 
-> Já montou o relatório interno? No Power Query de lá, selecione `Fonte`, `fnData` e `Config` (Ctrl + clique) → **Ctrl+C**, e aqui, **Ctrl+V**. Depois é só criar `Pessoas`, `Demandas` e `Atualizacao`.
-
 #### `Fonte`
-Igual à do relatório interno.
+Lê os dois arquivos da pasta.
 ```powerquery
 let
     // Troque pelo endereço da pasta copiado no passo A1 (com a barra no final)
@@ -83,7 +81,7 @@ in
 ```
 
 #### `Config`
-Configuração do CID Scrum: sprints e rótulos. Igual à do relatório interno.
+Configuração do CID Scrum: sprints e rótulos.
 ```powerquery
 let
     DoSituacao = Record.FieldOrDefault(Fonte, "config", null),
