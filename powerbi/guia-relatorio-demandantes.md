@@ -40,10 +40,10 @@ O demandante vê só as duas primeiras linhas. O **título** do cartão sempre a
 
 ## Parte A — Consultas
 
-### A1. Endereço da pasta
-É a pasta `CID Scrum` do SharePoint, onde os fluxos gravam os arquivos. No SharePoint, selecione o `situacao.json` → **ⓘ Detalhes** (*Details*) → em **Caminho** (*Path*), clique em copiar. **Apague o nome do arquivo do final, mantendo a última barra `/`.** Troque cada espaço por `%20`.
+### A1. Endereço do site
+Os fluxos gravam os arquivos na pasta `CID Scrum` de um site do SharePoint. Você só precisa do endereço do site: é o começo do endereço até o nome do site, com a barra no final.
 
-Exemplo: `https://tenant.sharepoint.com/sites/CID/Shared%20Documents/CID%20Scrum/`
+Exemplo: `https://tcemggovbr.sharepoint.com/sites/CID/`
 
 ### A2. Criar as consultas
 1. Abra o Power BI Desktop → **Relatório em branco** (*Blank report*).
@@ -53,7 +53,7 @@ Exemplo: `https://tenant.sharepoint.com/sites/CID/Shared%20Documents/CID%20Scrum
 5. Para a próxima, ainda no Editor do Power Query: **Página Inicial → Nova Fonte → Consulta Nula** (*Home → New Source → Blank Query*). Repita os passos 3 e 4.
 
 Faça as consultas **na ordem** abaixo: `Fonte`, `fnData`, `Config`, `Pessoas`, `Demandas` e `Atualizacao`.
-- **`Fonte`:** troque o endereço na linha `Pasta` pelo do passo A1. Aparece uma faixa amarela pedindo credenciais: **Editar Credenciais** (*Edit Credentials*) → **Conta organizacional → Entrar** (*Organizational account → Sign in*) com a conta do TCE → **Conectar** (*Connect*).
+- **`Fonte`:** se o seu site for outro, troque o endereço na linha `Site` pelo do passo A1. Aparece uma faixa amarela pedindo credenciais: **Editar Credenciais** (*Edit Credentials*) → **Conta organizacional → Entrar** (*Organizational account → Sign in*) com a conta do TCE → **Conectar** (*Connect*). Se a janela pedir um nível, escolha o primeiro, `https://tcemggovbr.sharepoint.com/`.
 - **`fnData`:** é uma função, por isso aparece uma tela com o botão **Invocar** (*Invoke*). Não clique, só renomeie.
 - **`Config` e `Pessoas`:** aparecem como uma lista de campos, não como tabela. É assim mesmo.
 
@@ -61,10 +61,14 @@ Faça as consultas **na ordem** abaixo: `Fonte`, `fnData`, `Config`, `Pessoas`, 
 Lê os dois arquivos da pasta.
 ```powerquery
 let
-    // Troque pelo endereço da pasta copiado no passo A1 (com a barra no final)
-    Pasta = "https://SEU-TENANT.sharepoint.com/sites/SEU-SITE/Shared%20Documents/CID%20Scrum/",
-    Situacao = Json.Document(Web.Contents(Pasta, [RelativePath = "situacao.json"]), 65001),
-    Lista = Json.Document(Web.Contents(Pasta, [RelativePath = "descricoes.json"]), 65001),
+    // Endereço do site do SharePoint (passo A1), com a barra no final
+    Site = "https://tcemggovbr.sharepoint.com/sites/CID/",
+    Arquivos = SharePoint.Files(Site, [ApiVersion = 15]),
+    // Só os arquivos da pasta CID Scrum (o caminho vem com espaços, sem %20)
+    NaPasta = Table.SelectRows(Arquivos, each Text.Contains([Folder Path], "/CID Scrum/")),
+    Ler = (nome as text) => Json.Document(NaPasta{[Name = nome]}[Content], 65001),
+    Situacao = Ler("situacao.json"),
+    Lista = Ler("descricoes.json"),
     // Registro id da tarefa -> descrição
     Descricoes = Record.FromList(List.Transform(Lista, each Record.FieldOrDefault(_, "description", null)), List.Transform(Lista, each _[id])),
     Fonte = Situacao & [descricoes = Descricoes]
@@ -522,5 +526,7 @@ Dados novos chegam sozinhos (passo D3), sem fazer nada no App. Mudou o **relató
 | "Dados de…" com data antiga | Veja o histórico de execuções do fluxo "Situação" no Power Automate e o **Histórico de atualizações** (*Refresh history*) do modelo semântico. |
 | Atualização falha por credencial | Refaça o passo D3.1. |
 | No Desktop: "Acesso ao recurso é proibido" (*Access to the resource is forbidden*) | **Arquivo → Opções e configurações → Configurações da fonte de dados** (*Data source settings*): apague a permissão e entre de novo com **Conta organizacional**. |
+| "Não foi possível autenticar com as credenciais fornecidas" | **Arquivo → Opções e configurações → Configurações da fonte de dados** (*Data source settings*) → **Permissões globais**: limpe as permissões de `tcemggovbr.sharepoint.com`. Depois **Editar Credenciais → Conta organizacional → Entrar como um usuário diferente**, com a conta do TCE. |
+| "A chave não correspondia a nenhuma linha na tabela" (*The key didn't match any rows*) | A consulta `Fonte` não achou o arquivo na pasta. Confira se a pasta se chama `CID Scrum` e se o filtro está com espaço, não `%20`. Para ver os caminhos, clique na etapa `Arquivos` da `Fonte` e olhe a coluna **Folder Path**. |
 
 Problemas nos fluxos (arquivo, paginação, limite de ações) estão no [guia da fonte de dados](guia-fonte-de-dados.md#problemas-comuns).
